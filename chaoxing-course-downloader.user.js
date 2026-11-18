@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://workbuddy.local/cxdl
-// @version      1.0.0.1
+// @version      1.0.0.2
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
 // @license      GPL-3.0
+// @icon         https://i.chaoxing.com/favicon.ico
 // @copyright    2026 WorkBuddy (GPL-3.0)
 // @author       WorkBuddy
 // @homepageURL  https://gitee.com/fieldlu/chaoxing-course-helper
@@ -37,7 +38,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.1';
+  const VERSION = '1.0.0.2';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -1816,11 +1817,12 @@
   }
   .head { display: flex; align-items: center; gap: 9px; padding: 9px 12px 8px; cursor: move; user-select: none; border-bottom: 1px solid var(--line); }
   .seal {
-    width: 22px; height: 22px; flex: none; background: var(--zhu); color: #fdf6e8;
+    width: 22px; height: 22px; flex: none; background: #fff; color: #fdf6e8;
     border-radius: 2px; display: flex; align-items: center; justify-content: center;
-    font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif; font-size: 13px;
-    box-shadow: inset 0 0 0 1px rgba(253, 246, 232, .55);
+    overflow: hidden; border: 1px solid var(--line);
+    font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif; font-size: 12px;
   }
+  .seal img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .title { font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif; font-size: 15px; letter-spacing: 2px; }
   .badge { font-size: 11px; color: var(--zhu); border: 1px solid var(--zhu-soft); background: #fbf0ec; border-radius: 2px; padding: 0 5px; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1 1 auto; }
@@ -1925,7 +1927,7 @@
   const HTML = `
   <div class="panel">
     <div class="head" id="head">
-      <span class="seal">藏</span>
+      <span class="seal" id="seal"></span>
       <span class="title">课程资源</span>
       <span class="badge" id="count">0</span>
       <span class="spacer"></span>
@@ -2460,6 +2462,16 @@
 
   $('#collapse').addEventListener('click', () => setCollapsed(true));
   fabEl.addEventListener('click', () => setCollapsed(false));
+
+  (function initSeal() {
+    const seal = $('#seal');
+    if (!seal) return;
+    const img = document.createElement('img');
+    img.src = 'https://i.chaoxing.com/favicon.ico';
+    img.alt = '';
+    img.addEventListener('error', () => { seal.textContent = '藏'; });
+    img.addEventListener('load', () => { seal.appendChild(img); });
+  })();
 
   function setCollapsed(v) {
     ui.collapsed = v;
