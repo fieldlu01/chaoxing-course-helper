@@ -1,4 +1,4 @@
-# 超星课程资源助手
+# 超星学习通课程资源助手
 
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
@@ -38,8 +38,8 @@
 | 资料区文件（含子文件夹递归） | ✅ 下载 | `type=1&dataName&dataId` 逐层遍历，最多 40 个目录 |
 | 教学视频（章节 + 资料区） | ✅ 下载 | `/ananas/status/<objectid>` 取签名 mp4 |
 | 作业题目 | ✅ 导出 Markdown | `/mooc2/work/view`：题干 + 我的答案 |
-| 考试题目 | ✅ 导出 Markdown | `/exam-ans/exam/test/reVersionPaperMarkContentNew`：题干 + 我的答案 + 正确答案 + 知识点 |
-| 随堂练习 | ✅ 导出 Markdown | 任务页 `li[activetype=42]` 列表 + `/v2/apis/studentQuestion/getAnswerResult` 接口：题干、选项、标准答案（逐空）、我的作答、得分 |
+| 考试题目 | ✅ 导出 DOCX | `/exam-ans/exam/test/reVersionPaperMarkContentNew`：题干 + 我的答案 + 正确答案 + 知识点 |
+| 随堂练习 | ✅ 导出 DOCX | 任务页 `li[activetype=42]` 列表 + `/v2/apis/studentQuestion/getAnswerResult` 接口：题干、选项、标准答案（逐空）、我的作答、得分 |
 
 ## 排序与分组（目录树）
 
@@ -49,6 +49,16 @@
   - 题目：`作业` / `考试` / `随堂练习`
 - **名称**：点工具栏「位置」切换为按文件名平铺排序。
 - 每一层标题都可点击折叠/展开，标题栏吸顶，右侧数字是该层含子层后的总条目数；底部「全折叠 / 全展开」一键处理。
+
+## 导出为 Word（DOCX）
+
+题目（作业 / 考试 / 随堂练习）默认导出 **.docx**，用与小雅辅助工具相同的 `docx@7.1.0` 库（`@require` 自动加载），直接由结构化题目生成 OOXML，不经过 Markdown 中转：
+
+- 标题 + 类型/状态/题量元信息
+- 每题：题号 + 题型 + 分值（加粗小标题）、题干、选项、标准答案（绿）、我的作答（蓝）、解析（灰）
+- 正文字体宋体 11pt，可直接在 Word / WPS 里继续编辑
+
+若 `docx` 库加载失败（离线或 CDN 不通），会自动退回导出 Markdown，并在状态栏说明。
 
 ## 导出字段自由组合
 
