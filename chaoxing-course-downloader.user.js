@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://workbuddy.local/cxdl
-// @version      1.0.0.2
+// @version      1.0.0.3
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
 // @license      GPL-3.0
-// @icon         https://i.chaoxing.com/favicon.ico
+// @icon         http://pan-yz.chaoxing.com/favicon.ico
 // @copyright    2026 WorkBuddy (GPL-3.0)
 // @author       WorkBuddy
 // @homepageURL  https://gitee.com/fieldlu/chaoxing-course-helper
@@ -38,7 +38,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.2';
+  const VERSION = '1.0.0.3';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -2467,7 +2467,7 @@
     const seal = $('#seal');
     if (!seal) return;
     const img = document.createElement('img');
-    img.src = 'https://i.chaoxing.com/favicon.ico';
+    img.src = 'https://pan-yz.chaoxing.com/favicon.ico';
     img.alt = '';
     img.addEventListener('error', () => { seal.textContent = '藏'; });
     img.addEventListener('load', () => { seal.appendChild(img); });
