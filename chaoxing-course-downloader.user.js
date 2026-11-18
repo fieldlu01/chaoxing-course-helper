@@ -16,6 +16,10 @@
 // @match        https://mooc1-2.chaoxing.com/*
 // @match        https://mobilelearn.chaoxing.com/*
 // @match        https://pan-yz.chaoxing.com/*
+// @exclude      https://passport2.chaoxing.com/*
+// @exclude      https://passport.chaoxing.com/*
+// @exclude      https://i.chaoxing.com/*
+// @exclude      https://sso.chaoxing.com/*
 // @require      https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.min.js
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
@@ -37,6 +41,13 @@
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
+
+  // 登录页 / 门户 / 单点登录：一律不介入，避免影响登录
+  const IS_LOGIN_PAGE = /^(passport2?|sso|i)\.chaoxing\.com$/i.test(HOST) ||
+    /(^|\/)(login|passport|sso|cas)(\/|\.|$)/i.test(location.pathname) ||
+    /loginType=|\/login\?/i.test(location.pathname + location.search) ||
+    !!document.querySelector('#loginForm, .loginForm, input[name="uname"], input[name="phone"], #phone');
+  if (IS_LOGIN_PAGE) return;
   const IS_COURSE = /(^|\.)chaoxing\.com$/i.test(HOST) && !IS_PAN;
 
   const CONCURRENCY = 2;
@@ -706,6 +717,10 @@
 
   function autoScan(force) {
     if (ui.scanning) return;
+    if (document.querySelector('#loginForm, .loginForm, input[name="uname"], #phone')) {
+      setScanLabel('当前是登录页，已暂停自动扫描', 0, 0);
+      return;
+    }
     const c = ctx();
     if (!c.courseid || !c.clazzid) return;
 
