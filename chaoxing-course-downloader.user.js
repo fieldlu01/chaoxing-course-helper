@@ -1,17 +1,22 @@
 // ==UserScript==
-// @name         超星课程资源助手（文档 · 视频 · 题目）
+// @name         超星学习通课程资源助手
 // @namespace    https://workbuddy.local/cxdl
-// @version      1.0.0.0
+// @version      1.0.1.0
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
 // @license      GPL-3.0
 // @copyright    2026 WorkBuddy (GPL-3.0)
 // @author       WorkBuddy
+// @homepageURL  https://gitee.com/fieldlu/chaoxing-course-helper
+// @supportURL   https://gitee.com/fieldlu/chaoxing-course-helper/issues
+// @downloadURL  https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js
+// @updateURL    https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js
 // @match        https://mooc1.chaoxing.com/*
 // @match        https://mooc2-ans.chaoxing.com/*
 // @match        https://mooc1-1.chaoxing.com/*
 // @match        https://mooc1-2.chaoxing.com/*
 // @match        https://mobilelearn.chaoxing.com/*
 // @match        https://pan-yz.chaoxing.com/*
+// @require      https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.min.js
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
 // @grant        GM_getValue
@@ -28,7 +33,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.0';
+  const VERSION = '1.0.1.0';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -1210,6 +1215,104 @@
 
   function saveText(text, name) { saveBlob(new TextEncoder().encode(text).buffer, name, 'text/markdown;charset=utf-8'); }
 
+  function saveBlobFile(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name || 'document.docx';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
+  }
+
+  // 题干/答案 → Word 文档（依赖 @require 的 docx 库）
+  async function paperToDocx(p, questions) {
+    const D = window.docx;
+    if (!D || !D.Document) throw new Error('docx 库未加载');
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel } = D;
+    const f = ui.exportFields || {};
+    const kids = [];
+
+    kids.push(new Paragraph({ text: p.name || '题目', heading: HeadingLevel.HEADING_1 }));
+    const meta = ['类型：' + (p.paperType || '作业'), '状态：' + (p.status || '')];
+    if (questions.length) meta.push('题量：' + questions.length + ' 题');
+    kids.push(new Paragraph({
+      children: [new TextRun({ text: meta.join('　　'), size: 20, color: '666666' })],
+      spacing: { after: 200 }
+    }));
+
+    questions.forEach((q) => {
+      kids.push(new Paragraph({
+        children: [new TextRun({ text: (q.no || '') + '. ' + (q.type || ''), bold: true, size: 24 })],
+        spacing: { before: 220, after: 90 }
+      }));
+      if (f.stem && q.stem) {
+        kids.push(new Paragraph({ children: [new TextRun({ text: q.stem, size: 22 })] }));
+      }
+      (q.options || []).forEach((o) => {
+        kids.push(new Paragraph({ children: [new TextRun({ text: o.name + '. ' + o.text, size: 22 })], indent: { left: 260 } }));
+      });
+      if (f.correct && q.correct) {
+        kids.push(new Paragraph({
+          children: [new TextRun({ text: '标准答案：', bold: true, size: 22 }), new TextRun({ text: q.correct, size: 22, color: '1F7A3D' })],
+          spacing: { before: 60 }
+        }));
+      }
+      if (f.mine && q.mine) {
+        kids.push(new Paragraph({
+          children: [new TextRun({ text: '我的作答：', bold: true, size: 22 }), new TextRun({ text: q.mine, size: 22, color: '1F63CC' })]
+        }));
+      }
+      if (f.analysis && q.analysis) {
+        kids.push(new Paragraph({ children: [new TextRun({ text: '解析：' + q.analysis, size: 20, color: '666666' })] }));
+      }
+    });
+
+    const doc = new Document({
+      styles: { default: { document: { run: { font: '宋体', size: 22 } } } },
+      sections: [{ children: kids }]
+    });
+    return Packer.toBlob(doc);
+  }
+
+  // 随堂练习 JSON → 统一题目数组
+  function quizQuestions(json) {
+    const d = (json && (json.data || json)) || {};
+    const list = d.questionList || [];
+    return list.map((q, i) => {
+      const typeName = QUIZ_TYPE[q.type] || ('题型' + q.type);
+      let opts = [];
+      try {
+        const arr = JSON.parse(q.options || '[]');
+        if (Array.isArray(arr)) opts = arr.map((o) => ({ name: o.name || '', text: htmlToText(o.content || o.answer || '') })).filter((o) => o.text);
+      } catch (e) { opts = []; }
+      let correct = htmlToText(q.rightAnswer);
+      if (!correct) {
+        try {
+          const arr = JSON.parse(q.answer || '[]');
+          if (Array.isArray(arr)) correct = arr.map((a) => htmlToText(a.content || a.answer || '')).filter(Boolean).join('、');
+        } catch (e) { /* 忽略 */ }
+      }
+      if (!correct && opts.length === 1) correct = opts[0].text;
+      if (/第\d+空/.test(correct)) {
+        const blanks = [];
+        correct.replace(/第(\d+)空\s*([^第]*)/g, (m, n, v) => { blanks.push(n + ') ' + v.trim()); return ''; });
+        if (blanks.length) correct = blanks.join('；');
+      }
+      const isChoice = /单选|多选|判断/.test(typeName);
+      return {
+        no: q.sequence || i + 1,
+        type: typeName + (q.score ? '（' + q.score + ' 分）' : ''),
+        stem: htmlToText(q.content),
+        options: isChoice ? opts.filter((o) => /^[A-Za-z0-9]+$/.test(o.name)) : [],
+        correct,
+        mine: myAnswerText(q, opts),
+        analysis: htmlToText(q.answerAnalysis)
+      };
+    });
+  }
+
   function saveLink(url, name) {
     const a = document.createElement('a');
     a.href = url;
@@ -1593,8 +1696,14 @@
   async function runPaperTask(key) {
     const p = papers.get(key);
     if (!p) return;
+    const safeName = String(p.name || '题目').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+
     try {
       setStatus(key, { state: 'resolving', pct: 0, msg: '抓取题目' });
+
+      let questions = [];
+      let text = '';
+      let quizJson = null;
 
       if (p.source === 'quiz') {
         const activeId = ((p.url || '').match(/activeId=(\d+)/) || [])[1];
@@ -1603,24 +1712,32 @@
         const json = parseJson(r.text);
         if (json && json.__html) throw new Error('随堂练习接口返回网页，先刷新或重新登录');
         if (!json || !json.data) throw new Error('接口未返回题目');
-        const md = quizToMarkdown(json, p);
-        const safeName = p.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
-        saveText(md, safeName + '.md');
-        setStatus(key, { state: 'done', pct: 100, msg: '已导出 Markdown' });
-        return;
+        quizJson = json;
+        questions = quizQuestions(json);
+      } else {
+        const doc = await getDoc(paperUrl(p));
+        text = domToText(doc.body || doc.documentElement);
+        if (p.source === 'exam' && text.length < 500) {
+          text += '\n\n说明：该考试为在线答卷，题目正文未随页面直接返回（平台限制），可在浏览器中打开完整试卷。\n' + paperUrl(p);
+        } else if (text.length < 30) {
+          throw new Error('页面无可提取文本');
+        }
+        questions = splitQuestions(text).map((q) => ({
+          no: q.no, type: q.type, stem: q.stem, options: [],
+          correct: q.correct, mine: q.mine, analysis: q.analysis
+        }));
       }
 
-      const doc = await getDoc(paperUrl(p));
-      let text = domToText(doc.body || doc.documentElement);
-      if (p.source === 'exam' && text.length < 500) {
-        text += '\n\n---\n\n> 说明：该考试是在线答卷，题目正文未随页面直接返回（平台限制），可点击下方链接在浏览器中查看完整试卷。\n\n' + paperUrl(p);
-      } else if (text.length < 30) {
-        throw new Error('页面无可提取文本');
+      // 优先导出 Word；docx 库不可用时退回 Markdown
+      try {
+        const blob = await paperToDocx(p, questions);
+        saveBlobFile(blob, safeName + '.docx');
+        setStatus(key, { state: 'done', pct: 100, msg: '已导出 DOCX（' + questions.length + ' 题）' });
+      } catch (e) {
+        const md = p.source === 'quiz' ? quizToMarkdown(quizJson, p) : composePaper(p, text);
+        saveText(md, safeName + '.md');
+        setStatus(key, { state: 'done', pct: 100, msg: '已导出 Markdown（Word 组件不可用）' });
       }
-      const md = composePaper(p, text);
-      const safe = p.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
-      saveText(md, safe + '.md');
-      setStatus(key, { state: 'done', pct: 100, msg: '已导出 Markdown' });
     } catch (e) {
       setStatus(key, { state: 'error', msg: cleanErr(e) });
     }
