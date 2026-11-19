@@ -2498,6 +2498,11 @@
   .act-group { flex: none; display: flex; align-items: center; gap: 4px; }
   .foot { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #f1ead9; color: var(--ink-3); font-size: 12px; border-top: 1px solid var(--line); }
   .linkbtn { border: 0; background: transparent; color: var(--zhu); font-size: 12px; cursor: pointer; padding: 0; white-space: nowrap; }
+  .linkbtn.ver {
+    flex: none; color: var(--ink-3); font-size: 11px; letter-spacing: .3px;
+    font-variant-numeric: tabular-nums; padding-left: 2px;
+  }
+  .linkbtn.ver:hover { color: var(--zhu); }
   .linkbtn:hover { text-decoration: underline; }
   .empty { padding: 26px 18px; text-align: center; color: var(--ink-3); font-size: 12px; line-height: 1.9; letter-spacing: .5px; }
   .toast {
@@ -2582,6 +2587,7 @@
       <button class="linkbtn" id="foldAll">全折叠</button>
       <button class="linkbtn" id="cancel" style="display:none">取消队列</button>
       <button class="linkbtn" id="clear">清理记录</button>
+      <button class="linkbtn ver" id="verBtn" title="当前版本 · 点此检查更新"></button>
     </div>
     <div class="toast" id="toast"></div>
   </div>
@@ -2980,6 +2986,7 @@
         '筛选无结果、清理记录、取消排队都有明确反馈',
         'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
         '新增：面板八向可拉伸，右下拉对角标调大小，尺寸与位置自动记忆，双击角标恢复默认',
+        '新增：页脚常驻当前版本号（v1.0.0.4），点一下就能查更新',
         '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
       ]
     }
@@ -3192,6 +3199,13 @@
   }
 
   $('#updateBtn').addEventListener('click', () => showUpdateModal());
+
+  // 页脚常驻版本号，点一下也能查更新
+  const verBtn = $('#verBtn');
+  if (verBtn) {
+    verBtn.textContent = 'v' + VERSION;
+    verBtn.addEventListener('click', () => showUpdateModal());
+  }
 
   // 每 24 小时静默自检一次
   const lastCheck = Number(store.get('update_last_check', 0)) || 0;
