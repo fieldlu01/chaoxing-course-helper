@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.3
+// @version      1.0.0.4
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -38,7 +38,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.3';
+  const VERSION = '1.0.0.4';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -697,6 +697,8 @@
       let doneMsg = '扫描完成：文档 ' + docs.size + ' · 视频 ' + videos.size + ' · 题目 ' + papers.size;
       if (c.oldCourse && !docs.size && !videos.size) {
         doneMsg = '旧版课程未发现可下载附件 · 打开章节学习页可自动收录';
+      } else if (!docs.size && !videos.size && !papers.size) {
+        doneMsg = '扫描结果为空（可能未登录或被限流）· 请重试';
       }
       setScanLabel(doneMsg, 1, 1);
       render();
@@ -713,6 +715,7 @@
   function cacheKey(cid) { return 'scan:' + cid; }
 
   function saveCache(cid) {
+    if (!docs.size && !videos.size && !papers.size) return; // 空结果绝不写缓存
     try {
       const old = store.get(cacheKey(cid), null) || {};
       const merge = (a, b) => {
@@ -750,7 +753,8 @@
     if (!c.courseid || !c.clazzid) return;
 
     const cached = store.get(cacheKey(c.courseid), null);
-    if (cached && !force) {
+    const empty = cached && !(cached.docs || []).length && !(cached.videos || []).length && !(cached.papers || []).length;
+    if (cached && !empty && !force) {
       const added = hydrateCache(cached);
       if (added) render();
       const fresh = Date.now() - (cached.t || 0) < CACHE_TTL;
