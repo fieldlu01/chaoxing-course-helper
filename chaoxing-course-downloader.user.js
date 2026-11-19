@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.3
+// @version      1.0.0.4
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.3';
+  const VERSION = '1.0.0.4';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -1885,6 +1885,11 @@
     position: fixed; inset: 0; background: rgba(46, 42, 36, .45);
     display: flex; align-items: center; justify-content: center;
     z-index: 2147483647; backdrop-filter: blur(4px);
+    /* 弹窗是 .panel 的兄弟节点，CSS 变量需在此重新声明 */
+    --paper: #fbf7ef; --paper-2: #fdf9f0; --line: #d9cdb3; --line-soft: #e9dfc9;
+    --ink: #2e2a24; --ink2: #6d6353; --ink3: #9a8f7b;
+    --zhu: #a63a2f; --zhu-soft: #f3e3de; --dai: #3c5a63; --cui: #4a6b4f; --jin: #96783f;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   .upd-card {
     position: relative; width: 340px; max-width: 92%; background: var(--paper);
