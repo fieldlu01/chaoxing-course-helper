@@ -3116,7 +3116,7 @@
     const latest = info.version || '—';
     const hasInfo = !!info.version;
     const hasNew = hasInfo && compareVersion(latest, VERSION) > 0 && !UPDATE_STATE.downgrade;
-    const behind = hasInfo && !hasNew && compareVersion(latest, VERSION) <= 0;
+    const behind = hasInfo && !hasNew && compareVersion(latest, VERSION) < 0;
     const status = UPDATE_STATE.isChecking ? '正在检查更新'
       : (UPDATE_STATE.error ? '检查失败：' + UPDATE_STATE.error
       : (hasInfo ? (hasNew ? '发现新版本 ' + latest
