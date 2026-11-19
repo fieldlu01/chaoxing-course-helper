@@ -7,5 +7,13 @@
     "提示：进入课程页即自动扫描，题目导出字段在「题目」页自由组合",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
-  "version": "1.0.0.2"
+  "version": "1.0.0.2",
+  "notes": [
+    "兼容旧版泛雅课程（公选课等）：toOld 目录 + 旧版卡片接口",
+    "修复空缓存毒化：扫描为空不再落缓存，6 小时内也不会秒开空列表",
+    "新增国风「检查更新」弹窗（右上角 ↻ 更新）与 24 小时静默自检",
+    "公告栏上线：远程 notice.json 可随时下发通知"
+  ],
+  "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
+  "projectURL": "https://gitee.com/fieldlu/chaoxing-course-helper"
 }

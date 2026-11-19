@@ -1873,10 +1873,49 @@
   .spacer { flex: 1 1 auto; }
   .icon { border: 0; background: transparent; color: var(--ink-2); font-size: 12px; line-height: 1; padding: 4px 5px; border-radius: 2px; cursor: pointer; letter-spacing: 1px; }
   .icon:hover { background: #efe7d4; color: var(--zhu); }
+  .icon#updateBtn.is-new { background: var(--zhu); color: #fdf6e8; border-radius: 2px; }
+  .icon#updateBtn.is-checking { color: var(--ink3); }
   .tabs { display: flex; gap: 14px; padding: 0 12px; border-bottom: 1px solid var(--line-soft); background: var(--paper-2); }
   .tab { border: 0; background: transparent; color: var(--ink-2); padding: 7px 1px 6px; cursor: pointer; border-bottom: 2px solid transparent; font-size: 13px; letter-spacing: 1px; }
   .tab.on { color: var(--zhu); border-bottom-color: var(--zhu); }
   .tab .n { font-size: 11px; color: var(--ink-3); margin-left: 3px; font-variant-numeric: tabular-nums; }
+  .upd-mask {
+    position: absolute; inset: 0; background: rgba(46, 42, 36, .45);
+    display: flex; align-items: center; justify-content: center; z-index: 50;
+  }
+  .upd-card {
+    position: relative; width: 340px; max-width: 92%; background: var(--paper);
+    border: 1px solid var(--line); border-radius: 6px; padding: 22px 24px;
+    box-shadow: 0 12px 34px rgba(66, 48, 20, .3); overflow: hidden;
+    font-family: var(--font-body);
+  }
+  .upd-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--zhu); }
+  .upd-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .upd-ico {
+    width: 40px; height: 40px; border-radius: 6px; background: var(--zhu-soft); color: var(--zhu);
+    display: flex; align-items: center; justify-content: center; font-size: 20px; border: 1px solid var(--line);
+  }
+  .upd-h3 { font-family: var(--font-display); font-size: 17px; color: var(--ink); letter-spacing: 2px; }
+  .upd-sub { font-size: 11px; color: var(--ink3); margin-top: 2px; }
+  .upd-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .upd-card2 { background: var(--paper-2); border: 1px solid var(--line); border-radius: 4px; padding: 12px; text-align: center; }
+  .upd-card2.is-new { border-color: var(--cui); background: #f0f5ee; }
+  .upd-lbl { font-size: 11px; color: var(--ink3); letter-spacing: 1px; margin-bottom: 4px; }
+  .upd-ver { font-family: var(--font-display); font-size: 21px; font-variant-numeric: tabular-nums; }
+  .upd-status { font-size: 13px; font-weight: 500; margin-bottom: 12px; letter-spacing: 1px; }
+  .upd-notes { background: var(--paper-2); border: 1px solid var(--line-soft); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; }
+  .upd-nl { font-family: var(--font-display); font-size: 12px; color: var(--ink); letter-spacing: 1px; margin-bottom: 6px; }
+  .upd-notes ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--ink2); line-height: 1.7; }
+  .upd-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .ubtn {
+    padding: 7px 16px; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
+    border-radius: 3px; font-size: 12px; cursor: pointer; font-family: inherit; letter-spacing: 1px;
+  }
+  .ubtn:hover:not(:disabled) { border-color: var(--zhu); color: var(--zhu); }
+  .ubtn:disabled { opacity: .45; cursor: not-allowed; }
+  .ubtn.primary { background: var(--zhu); border-color: var(--zhu); color: #fdf6e8; }
+  .ubtn.primary:hover:not(:disabled) { background: #8e2f26; color: #fdf6e8; }
+
   .notice {
     border-bottom: 1px solid var(--line-soft); background: #fbf3e0; overflow: hidden;
   }
@@ -1890,13 +1929,7 @@
   }
   .notice-head .ntitle { font-family: "Songti SC", "STSong", "SimSun", serif; font-size: 13px; letter-spacing: 2px; color: var(--ink); }
   .notice-head .ndate { font-size: 11px; color: var(--ink3); }
-  .notice-head .ulink {
-    margin-left: auto; font-size: 11px; color: var(--zhu); cursor: pointer;
-    border: 1px solid var(--zhu-soft); border-radius: 2px; padding: 1px 6px; background: #fbf0ec;
-    white-space: nowrap;
-  }
-  .notice-head .ulink.new { background: var(--zhu); color: #fdf6e8; border-color: var(--zhu); }
-  .notice-head .arrow { font-size: 11px; color: var(--ink3); transition: transform .15s; }
+  .notice-head .arrow { margin-left: auto; font-size: 11px; color: var(--ink3); transition: transform .15s; }
   .notice-head.closed .arrow { transform: rotate(-90deg); }
   .notice-content { padding: 2px 14px 10px 34px; font-size: 12px; color: var(--ink2); line-height: 1.8; }
   .notice-content .nt { font-family: "Songti SC", "STSong", "SimSun", serif; font-size: 13px; color: var(--zhu); letter-spacing: 1px; margin-bottom: 6px; }
@@ -2005,6 +2038,7 @@
       <span class="title">课程资源</span>
       <span class="badge" id="count">0</span>
       <span class="spacer"></span>
+      <button class="icon" id="updateBtn" title="检查更新">↻ 更新</button>
       <button class="icon" id="scan" title="扫描整门课程">扫描</button>
       <button class="icon" id="refresh" title="重新读取当前页面">&#8635;</button>
       <button class="icon" id="collapse" title="收起">&#8211;</button>
@@ -2034,7 +2068,6 @@
         <span class="nseal">告</span>
         <span class="ntitle">公告</span>
         <span class="ndate" id="noticeDate"></span>
-        <span class="ulink" id="updateLink">检查更新</span>
         <span class="arrow" id="noticeArrow">▾</span>
       </div>
       <div class="notice-content" id="notice-content" style="display:none;"></div>
@@ -2454,7 +2487,10 @@
     } catch (e) { /* 公告失败不影响主功能 */ }
   }
 
-  /* ---------- 12.3 检查更新（借鉴小雅：清单 JSON + 版本比较 + 24h 静默自检） ---------- */
+  /* ---------- 12.3 检查更新（借鉴小雅：头部三态按钮 + 更新弹窗 + 24h 静默自检） ---------- */
+  const UPDATE_STATE = { isLoaded: false, isChecking: false, info: null, error: '', hasNew: false };
+  let updateModal = null;
+
   function compareVersion(a, b) {
     const pa = String(a || '0').split(/[^\d]+/).filter(Boolean).map(Number);
     const pb = String(b || '0').split(/[^\d]+/).filter(Boolean).map(Number);
@@ -2467,47 +2503,105 @@
     return 0;
   }
 
-  let updateChecking = false;
-  function setUpdateLink(state, ver) {
-    const el = $('#updateLink');
-    if (!el) return;
-    if (state === 'checking') { el.textContent = '检查中…'; el.classList.remove('new'); }
-    else if (state === 'new') { el.textContent = '新版本 ' + ver; el.classList.add('new'); }
-    else { el.textContent = '检查更新'; el.classList.remove('new'); }
+  function setUpdateBtn() {
+    const btn = $('#updateBtn');
+    if (!btn) return;
+    btn.classList.remove('is-new', 'is-checking');
+    if (UPDATE_STATE.isChecking) { btn.classList.add('is-checking'); btn.textContent = '检查中'; }
+    else if (UPDATE_STATE.hasNew) { btn.classList.add('is-new'); btn.textContent = '有新版'; }
+    else { btn.textContent = '↻ 更新'; }
+    if (updateModal) renderUpdateModal();
   }
 
   function checkUpdate(manual) {
-    if (updateChecking) return;
-    updateChecking = true;
-    setUpdateLink('checking');
+    if (UPDATE_STATE.isChecking) return;
+    UPDATE_STATE.isChecking = true;
+    UPDATE_STATE.error = '';
+    setUpdateBtn();
     httpGet(NOTICE_CFG.url + '?t=' + Date.now()).then((r) => {
       const data = parseJson(r.text);
       if (!data || data.__html || !data.version) throw new Error('更新清单缺少 version');
+      UPDATE_STATE.info = data;
+      UPDATE_STATE.isLoaded = true;
+      UPDATE_STATE.hasNew = compareVersion(data.version, VERSION) > 0;
       try { store.set(NOTICE_CFG.cacheKey, data); } catch (e) {}
       renderNotice(data);
       store.set('update_last_check', Date.now());
-      const hasNew = compareVersion(data.version, VERSION) > 0;
-      if (hasNew) {
-        setUpdateLink('new', data.version);
+      if (!manual && UPDATE_STATE.hasNew) {
         const key = 'update_notified_' + data.version;
-        if (manual || store.get(key, null) !== '1') {
-          toast('发现新版本 ' + data.version + ' · 公告栏内可更新');
+        if (store.get(key, null) !== '1') {
+          toast('发现新版本 ' + data.version + ' · 点右上角「有新版」更新');
           store.set(key, '1');
         }
-      } else {
-        setUpdateLink('idle');
-        if (manual) toast('已是最新版本 ' + VERSION);
       }
     }).catch((e) => {
-      setUpdateLink('idle');
-      if (manual) toast('检查失败：' + cleanErr(e));
-    }).finally(() => { updateChecking = false; });
+      UPDATE_STATE.error = cleanErr(e);
+      UPDATE_STATE.hasNew = false;
+    }).finally(() => {
+      UPDATE_STATE.isChecking = false;
+      setUpdateBtn();
+    });
   }
 
-  $('#updateLink').addEventListener('click', (e) => {
-    e.stopPropagation();
-    checkUpdate(true);
-  });
+  function renderUpdateModal() {
+    const modal = updateModal;
+    if (!modal) return;
+    const box = modal.querySelector('#upd-box');
+    if (!box) return;
+    const info = UPDATE_STATE.info || {};
+    const latest = info.version || '—';
+    const hasInfo = !!info.version;
+    const hasNew = hasInfo && compareVersion(latest, VERSION) > 0;
+    const status = UPDATE_STATE.isChecking ? '正在检查更新'
+      : (UPDATE_STATE.error ? '检查失败：' + UPDATE_STATE.error
+      : (hasInfo ? (hasNew ? '发现新版本 ' + latest : '当前已是最新版本') : '尚未检查'));
+    const statusColor = UPDATE_STATE.error ? '#8c2f24' : (hasNew ? 'var(--cui)' : 'var(--dai)');
+    const notes = Array.isArray(info.notes) ? info.notes : [];
+    const dlUrl = info.downloadURL || 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js';
+    const repoUrl = info.projectURL || 'https://gitee.com/fieldlu/chaoxing-course-helper';
+    box.innerHTML =
+      '<div class="upd-card">' +
+        '<div class="upd-bar"></div>' +
+        '<div class="upd-head"><div class="upd-ico">↻</div><div><div class="upd-h3">脚本更新</div>' +
+        '<div class="upd-sub">通过 Gitee 版本清单检查新版</div></div></div>' +
+        '<div class="upd-cards">' +
+          '<div class="upd-card2"><div class="upd-lbl">当前版本</div><div class="upd-ver" style="color:var(--dai)">' + VERSION + '</div></div>' +
+          '<div class="upd-card2' + (hasNew ? ' is-new' : '') + '"><div class="upd-lbl">最新版本</div>' +
+          '<div class="upd-ver" style="color:' + (hasNew ? 'var(--cui)' : 'var(--dai)') + '">' + latest + '</div></div>' +
+        '</div>' +
+        '<div class="upd-status" style="color:' + statusColor + '">' + status + '</div>' +
+        (notes.length ? '<div class="upd-notes"><div class="upd-nl">更新内容</div><ul>' +
+          notes.map((n) => '<li>' + escapeHtml(n) + '</li>').join('') + '</ul></div>' : '') +
+        '<div class="upd-btns">' +
+          '<button class="ubtn" id="upd-check"' + (UPDATE_STATE.isChecking ? ' disabled' : '') + '>' + (UPDATE_STATE.isChecking ? '检查中' : '↻ 重新检查') + '</button>' +
+          '<button class="ubtn primary" id="upd-open"' + (hasNew ? '' : ' disabled') + '>' + (hasNew ? '打开更新文件' : '已是最新') + '</button>' +
+          '<button class="ubtn" id="upd-repo">查看发布页</button>' +
+        '</div>' +
+      '</div>';
+    const cb = box.querySelector('#upd-check');
+    if (cb) cb.addEventListener('click', (e) => { e.stopPropagation(); checkUpdate(true); });
+    const ob = box.querySelector('#upd-open');
+    if (ob) ob.addEventListener('click', (e) => { e.stopPropagation(); window.open(dlUrl, '_blank'); });
+    const rb = box.querySelector('#upd-repo');
+    if (rb) rb.addEventListener('click', (e) => { e.stopPropagation(); window.open(repoUrl, '_blank'); });
+  }
+
+  function showUpdateModal() {
+    if (updateModal && updateModal.isConnected) { renderUpdateModal(); return; }
+    updateModal = null;
+    const modal = document.createElement('div');
+    modal.className = 'upd-mask';
+    const box = document.createElement('div');
+    box.id = 'upd-box';
+    modal.appendChild(box);
+    shadow.appendChild(modal);
+    updateModal = modal;
+    modal.addEventListener('click', (e) => { if (e.target === modal) { modal.remove(); updateModal = null; } });
+    renderUpdateModal();
+    if (!UPDATE_STATE.isLoaded && !UPDATE_STATE.isChecking) checkUpdate(false);
+  }
+
+  $('#updateBtn').addEventListener('click', () => showUpdateModal());
 
   // 每 24 小时静默自检一次
   const lastCheck = Number(store.get('update_last_check', 0)) || 0;
