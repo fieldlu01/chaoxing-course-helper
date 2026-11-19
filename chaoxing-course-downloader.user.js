@@ -3570,9 +3570,35 @@
     });
   })();
 
+  // 恢复的位置/尺寸可能来自更宽的窗口或另一块屏幕，进视口内钳一次
+  function clampPanelToViewport() {
+    if (!panelEl || panelEl.style.display === 'none') return;
+    const r = panelEl.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    let left = r.left, top = r.top;
+    if (left + r.width > window.innerWidth - 4) left = window.innerWidth - r.width - 4;
+    if (top + r.height > window.innerHeight - 4) top = window.innerHeight - r.height - 4;
+    if (left < 4) left = 4;
+    if (top < 4) top = 4;
+    if (Math.round(left) === Math.round(r.left) && Math.round(top) === Math.round(r.top)) return;
+    panelEl.style.left = Math.round(left) + 'px';
+    panelEl.style.top = Math.round(top) + 'px';
+    panelEl.style.right = 'auto';
+    panelEl.style.bottom = 'auto';
+    ui.pos = { left: Math.round(left), top: Math.round(top) };
+    store.set('pos', ui.pos);
+  }
+
+  let clampTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(clampTimer);
+    clampTimer = setTimeout(clampPanelToViewport, 200);
+  });
+
   /* ---------- 12.3 启动 ---------- */
   (function bootstrap() {
     setCollapsed(ui.collapsed);
+    clampPanelToViewport();
     broadcast({ type: 'HELLO' });
     [600, 1800, 4000, 8000].forEach((t) => setTimeout(() => broadcast({ type: 'HELLO' }), t));
 
