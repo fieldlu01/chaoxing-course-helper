@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      0.0.0.3
+// @version      1.0.0.3
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '0.0.0.3';
+  const VERSION = '1.0.0.3';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -2948,7 +2948,7 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v0.0.0.3 已发布 · 章节测验/练习题全量导出',
+      title: '📢 v1.0.0.3 已发布 · 章节测验/练习题全量导出',
       items: [
         '章节里的「课前测验 / 课后练习 / 课内作业」现在会被识别并整卷导出（题干＋选项＋标准答案＋我的作答）',
         '旧版泛雅课程按「章—节」两级目录归位，不再平铺',
@@ -3067,7 +3067,7 @@
       const latest = headVer || (notice && notice.version) || '';
       if (!latest) throw new Error('取不到发布版本号');
 
-      // 版本降级保护：本机装过更高的版本（比如从 1.2.1 回退到 0.0.0.3）时，
+      // 版本降级保护：本机装过更高的版本（比如某个大版本回退到小版本）时，
       // 发布页里那份"数字更大"的旧脚本会被误判成新版，点一下就把好脚本换回旧版。
       const floorStored = String(store.get('version_floor', VERSION) || VERSION);
       const floor = compareVersion(VERSION, floorStored) > 0 ? VERSION : floorStored;

@@ -3,7 +3,7 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.0.0.3-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.3-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
@@ -118,7 +118,7 @@
 
 ## 更新记录
 
-### 0.0.0.3（2026-11-19）
+### 1.0.0.3（2026-11-19）
 
 - **章节测验可导出**：章节里的「课前测验 / 课后练习 / 课内作业」不再被当作普通附件跳过。`iframe.ans-work-module` 的 `data` 里带 `workid`，据此请求 `/mooc-ans/api/work`（必须带 `ktoken`、该任务点的 `enc`、`courseid`，缺一个返回 403），302 到「已批阅」卷后整卷解析。
 - **题型化答案解析**：单选映射成「D. 第二个黄金时代」、多选按 `A;B;C` 逐项展开、判断题取 `<i>错</i>`、填空题从 `.blankcon` 逐空取作答。
