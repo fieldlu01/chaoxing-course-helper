@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.2
-// @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
+// @version      0.0.0.3
+// @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
 // @copyright    2026 WorkBuddy (GPL-3.0)
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.2';
+  const VERSION = '0.0.0.3';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -240,9 +240,9 @@
     const name = String(item.name || '').trim();
     if (!name) return;
     const ext = extOf(name, item.type);
-    const key = item.objectid ? 'obj:' + item.objectid
+    const key = item.key || (item.objectid ? 'obj:' + item.objectid
       : item.dataId ? 'data:' + item.dataId
-        : 'url:' + (item.link || name);
+        : 'url:' + (item.link || name));
     const sig = key + '|' + name;
     if (seenSig.has(sig)) return;
     seenSig.add(sig);
@@ -250,7 +250,9 @@
       list.push({
         key, name, ext: '', group: 'paper', size: 0, objectid: '', dataId: '',
         link: item.link || '', kind: 'paper', duration: 0,
-        status: item.status || '', source: item.source || 'task'
+        status: item.status || '', source: item.source || 'task',
+        paperType: item.paperType || '', workid: item.workid || '',
+        knowledgeid: item.knowledgeid || '', questions: item.questions || null
       });
       return;
     }
@@ -288,12 +290,25 @@
     const list = [];
     if (!doc || !doc.querySelectorAll) return list;
 
-    // ① 章节附件（文档 / 视频）
+    // ① 章节附件（文档 / 视频 / 章节测验）
     doc.querySelectorAll('iframe[data], iframe.ans-attach-online[objectid]').forEach((f) => {
       const cls = String(f.className || '');
       let meta = {};
       try { meta = JSON.parse(f.getAttribute('data') || '{}') || {}; } catch (e) { meta = {}; }
-      if (meta.workid) return; // 章内作业走作业列表，不按附件处理
+      if (meta.workid) {
+        // 章节测验 / 课内作业：标题里有题就是题目资源
+        const wid = String(meta.workid);
+        const kid = pageChapterId();
+        pushItem(list, {
+          key: 'work:' + wid,
+          name: meta.title || meta.name || ('章节测验 ' + wid.slice(0, 6)),
+          kind: 'paper', paperType: /workB/.test(meta.worktype || '') ? '作业' : '章节测验',
+          workid: wid, knowledgeid: kid, status: '',
+          source: 'chapter', sectionKey: 'chwork:' + (kid || ''),
+          chapter: chapterPaths.get(kid) || '章节测验'
+        });
+        return;
+      }
       const objectid = (meta.objectid || meta.objectId || f.getAttribute('objectid') || '').toLowerCase();
       if (!objectid) return;
       const nm = meta.name || meta.title || '';
@@ -365,7 +380,51 @@
       });
     }
 
+    // ⑥ 当前框架本身就是「已批阅测验/作业」页面：题目直接就在 DOM 里
+    try {
+      if (doc.querySelectorAll('.TiMu').length) {
+        const qs = parseWorkQuestions(doc);
+        const head = ((doc.querySelector('.mark_title, .mark_name, .title, h1, h2') || {}).textContent || doc.title || '')
+          .replace(/已完成|查看已批阅作业|\s+/g, ' ').trim();
+        const wkey = workKeyFromDoc(doc);
+        if (wkey && qs.length) {
+          pushItem(list, {
+            key: 'work:' + wkey,
+            name: head.slice(0, 60) || ('章节测验 ' + wkey.slice(0, 6)),
+            kind: 'paper', paperType: '章节测验',
+            workid: wkey, knowledgeid: '', status: '已作答',
+            source: 'chapter', questions: qs, sectionKey: 'chwork:'
+          });
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+
     return list;
+  }
+
+  function workKeyFromDoc(doc) {
+    try {
+      const u = (doc.defaultView && doc.defaultView.location.href) || '';
+      const m = u.match(/[?&]oldWorkId=([0-9a-f]{32})/i);
+      if (m) return m[1].toLowerCase();
+      const j = u.match(/[?&]jobid=work-([0-9a-f]{32})/i);
+      if (j) return j[1].toLowerCase();
+    } catch (e) { /* 忽略 */ }
+    return '';
+  }
+
+  // 当前页面所属章节 id（学生学习页 / 章节页都在 URL 里带 chapterId）
+  function pageChapterId() {
+    const pick = (u) => {
+      try { const q = new URL(u, location.href).searchParams; return q.get('chapterId') || q.get('knowledgeid') || q.get('knowledgeId') || ''; } catch (e) { return ''; }
+    };
+    let id = pick(location.href);
+    if (id) return id;
+    try {
+      const q = new URLSearchParams(location.search);
+      id = q.get('chapterId') || q.get('knowledgeid') || '';
+    } catch (e) { /* 忽略 */ }
+    return id;
   }
 
   // 拼随堂练习答题页地址（mobilelearn 域内）
@@ -380,14 +439,25 @@
     }).toString();
   }
 
+  // 递归扫描同源框架：章节学习页里测验嵌在「cards → work 模块 → 题目页」三层 iframe 内
   function scanAll() {
     const out = scanDocument(document);
-    const frames = document.querySelectorAll('iframe');
-    for (let i = 0; i < frames.length; i++) {
-      try {
-        const cd = frames[i].contentDocument;
-        if (cd) out.push(...scanDocument(cd));
-      } catch (e) { /* 跨域，跳过 */ }
+    const seen = new Set([document]);
+    let level = [document];
+    for (let depth = 0; depth < 4 && level.length; depth++) {
+      const next = [];
+      level.forEach((d) => {
+        const frames = d.querySelectorAll('iframe');
+        for (let i = 0; i < frames.length; i++) {
+          let cd = null;
+          try { cd = frames[i].contentDocument; } catch (e) { continue; }
+          if (!cd || seen.has(cd)) continue;
+          seen.add(cd);
+          next.push(cd);
+          try { out.push(...scanDocument(cd)); } catch (e) { /* 忽略 */ }
+        }
+      });
+      level = next;
     }
     return out;
   }
@@ -581,6 +651,249 @@
   }
 
   /* ============================================================
+   * 5.5 章节测验（work 模块）：地址构建与题目解析
+   * ============================================================ */
+  const chapterCardsCache = new Map(); // kid -> { host, html, setting, mooc2 }
+  const chapterPaths = new Map();      // kid -> 「1 改革开放拉开大幕」
+
+  // 课件页 HTML 里内嵌了一份 AttachmentSetting（含 ktoken 与每个任务点的 enc），
+  // 测验接口必须带这两个参数，否则一律 403。用括号配对把它整段切出来。
+  function extractSettingJson(html) {
+    if (!html) return null;
+    const start = html.indexOf('"hiddenConfig"');
+    if (start < 0) return null;
+    const open = html.lastIndexOf('{', start);
+    if (open < 0) return null;
+    let depth = 0, inStr = false, esc = false;
+    for (let i = open; i < html.length; i++) {
+      const ch = html[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; continue; }
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          try { return JSON.parse(html.slice(open, i + 1)); } catch (e) { return null; }
+        }
+      }
+    }
+    return null;
+  }
+
+  function cardHosts(c) {
+    return (c && c.oldCourse)
+      ? ['https://mooc1-1.chaoxing.com', 'https://mooc1.chaoxing.com']
+      : ['https://mooc1.chaoxing.com', 'https://mooc1-1.chaoxing.com'];
+  }
+
+  // 取某章的课件页（顺带拿到 AttachmentSetting），结果缓存，扫描和导出复用
+  async function fetchCards(c, ch) {
+    const kid = ch && ch.id ? String(ch.id) : '';
+    if (!kid) return { host: cardHosts(c)[0], html: '', setting: null, kid: '' };
+    const hit = chapterCardsCache.get(kid);
+    if (hit) return hit;
+    const hosts = cardHosts(c);
+    let fallback = null;
+    for (const host of hosts) {
+      for (const m2 of [1, 0]) {
+        const u = host + '/mooc-ans/knowledge/cards?' + new URLSearchParams({
+          clazzid: c.clazzid, courseid: c.courseid, knowledgeid: kid,
+          num: 0, ut: 's', cpi: c.cpi || '', mooc2: m2
+        }).toString();
+        let html = '';
+        try { html = (await httpGet(u)).text || ''; } catch (e) { html = ''; }
+        if (!html || html.length < 400) continue;
+        const set = extractSettingJson(html);
+        const rec = { host, html, setting: set, mooc2: m2, kid };
+        if (set) { chapterCardsCache.set(kid, rec); return rec; }
+        if (!fallback) fallback = rec;
+      }
+    }
+    const rec = fallback || { host: hosts[0], html: '', setting: null, kid };
+    chapterCardsCache.set(kid, rec);
+    return rec;
+  }
+
+  async function chapterSetting(c, kid) {
+    if (!kid) return { host: cardHosts(c)[0], setting: null, kid: '' };
+    const hit = chapterCardsCache.get(kid);
+    if (hit) return hit;
+    return fetchCards(c, { id: kid, name: kid });
+  }
+
+  // /mooc-ans/api/work：带齐 ktoken/enc 才会 302 到「已批阅作业」题目页
+  function workApiUrl(c, p, rec) {
+    const wid = String(p.workid || '');
+    if (!wid) return '';
+    const set = rec && rec.setting;
+    const d = (set && set.defaults) || {};
+    const atts = (set && set.attachments) || [];
+    const att = atts.find((a) => a && a.property && String(a.property.workid) === wid) ||
+      atts.find((a) => a && String(a.jobid || '') === 'work-' + wid) || {};
+    const host = (rec && rec.host) || cardHosts(c)[0];
+    const qs = new URLSearchParams({
+      api: '1',
+      workId: wid,
+      jobid: 'work-' + wid,
+      originJobId: 'work-' + wid,
+      needRedirect: 'true',
+      skipHeader: 'true',
+      knowledgeid: String(p.knowledgeid || (rec && rec.kid) || ''),
+      ktoken: String(d.ktoken || ''),
+      cpi: String(d.cpi || c.cpi || ''),
+      ut: 's',
+      clazzId: String(d.clazzId || c.clazzid || ''),
+      type: '',
+      enc: String(att.enc || '')
+    });
+    try { if (window.utEnc) qs.set('utenc', window.utEnc); } catch (e) { /* 忽略 */ }
+    qs.set('courseid', String(d.courseid || c.courseid || ''));
+    return host + '/mooc-ans/api/work?' + qs.toString();
+  }
+
+  async function fetchWorkQuestions(c, p) {
+    const kid = String(p.knowledgeid || '');
+    const rec = await chapterSetting(c, kid);
+    if (!rec || !rec.setting) throw new Error('未取到章节设置（先在课程里打开该章）');
+    const url = workApiUrl(c, p, rec);
+    if (!url) throw new Error('缺少测验 id');
+    const r = await httpGet(url);
+    const html = r.text || '';
+    if (!html) throw new Error('测验接口无返回');
+    if (html.length < 5000 && /没有权限|无权限|\[3004\]/.test(html)) {
+      throw new Error('该测验没开放查看（需先作答或已过期）');
+    }
+    const qs = parseWorkQuestions(html);
+    if (!qs.length) throw new Error('未解析到题目');
+    return qs.map((q, i) => Object.assign({}, q, { no: i + 1 }));
+  }
+
+  const QTYPE_HINT = /(单选题|多选题|判断题|填空题|简答题|名词解释|论述题|计算题|材料题|辨析题|问答题|其他题)/;
+
+  function parseWorkQuestions(input) {
+    let doc = input;
+    if (typeof input === 'string') {
+      try { doc = new DOMParser().parseFromString(input, 'text/html'); } catch (e) { return []; }
+    }
+    if (!doc || !doc.querySelectorAll) return [];
+    try { doc.querySelectorAll('script,style,noscript').forEach((n) => n.remove()); } catch (e) { /* 忽略 */ }
+    const out = [];
+    doc.querySelectorAll('.TiMu, .questionLi').forEach((node, i) => {
+      const q = readWorkQuestion(node, i);
+      if (q && (q.stem || (q.options || []).length)) out.push(q);
+    });
+    if (out.length) return out;
+    const text = domToText(doc.body || doc.documentElement);
+    return splitQuestions(text).map((q) => ({
+      no: q.no, type: q.type, stem: q.stem, options: [],
+      correct: q.correct, mine: q.mine, analysis: q.analysis
+    }));
+  }
+
+  // 答案统一成「A. 选项正文；B. 选项正文」这种可读形式
+  function formatAnswer(mark, text, options) {
+    const m = String(mark || '').trim();
+    const t = String(text || '').trim();
+    if (/^[A-Za-z]+$/.test(m) && options && options.length) {
+      return m.split('').map((L) => {
+        const hit = options.find((o) => String(o.name || '').toUpperCase() === L.toUpperCase());
+        return L + (hit ? '. ' + hit.text : '');
+      }).join('；');
+    }
+    if (!m) return t;
+    if (!t) return m;
+    if (t.indexOf(m) === 0) return t;
+    return m + ' ' + t;
+  }
+
+  function readWorkQuestion(node, i) {
+    const titleEl = node.querySelector('.Zy_TItle, .TiMu_title, .question-title') || node;
+    const titleText = (titleEl.textContent || '').replace(/\s+/g, ' ').trim();
+    let typeName = '';
+    const tm = titleText.match(/【\s*([^】]{1,12})\s*】/);
+    if (tm) typeName = tm[1].trim();
+    if (!typeName) {
+      let prev = node.previousElementSibling;
+      for (let k = 0; prev && k < 4; k++, prev = prev.previousElementSibling) {
+        const m = ((prev.textContent || '').replace(/\s+/g, ' ')).match(QTYPE_HINT);
+        if (m) { typeName = m[1]; break; }
+      }
+    }
+
+    const clone = titleEl.cloneNode(true);
+    Array.from(clone.querySelectorAll('i')).forEach((n) => {
+      if (/^\s*\d+\s*$/.test(n.textContent || '')) n.remove();
+    });
+    const stem = domToText(clone).replace(/^【[^】]{1,12}】\s*/, '').replace(/\s+/g, ' ').trim();
+
+    const options = Array.from(node.querySelectorAll('ul.Zy_ulTop > li, .Zy_ulTop li')).map((li) => {
+      const markEl = li.querySelector('i');
+      const name = markEl ? (markEl.textContent || '').trim().replace(/[、.．：:\s]/g, '') : '';
+      const bodyEl = li.querySelector('a') || li;
+      return { name, text: domToText(bodyEl).replace(/\s+/g, ' ').trim() };
+    }).filter((o) => o.text);
+
+    let correct = '', mine = '', score = '', analysis = '';
+    const py = node.querySelector('.Py_answer');
+    if (py) {
+      const sm = (py.textContent || '').match(/得分\s*[：:]\s*([\d.]+)/);
+      if (sm) score = sm[1];
+      // 填空 / 简答：按「第 N 空」逐空给出作答内容
+      const blanks = Array.from(py.querySelectorAll('.blankcon'));
+      if (blanks.length) {
+        mine = blanks.map((b, i) => {
+          const t = domToText(b).replace(/\s+/g, ' ').trim();
+          return t ? (i + 1) + ') ' + t : '';
+        }).filter(Boolean).join('；');
+      }
+      const parts = [];
+      Array.from(py.children).forEach((c) => {
+        const cls = String(c.className || '');
+        if (/element-invisible-hidden/.test(cls)) {
+          const last = parts[parts.length - 1];
+          if (last && !last.text) {
+            last.text = domToText(c).replace(/^[：:;；\s]+/, '').replace(/[；;]\s*$/, '').replace(/\s+/g, ' ').trim();
+          }
+          return;
+        }
+        // 只取直接文本节点做标题，避免把内部的「得分：」也算进答案
+        const own = Array.from(c.childNodes)
+          .filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('')
+          .replace(/\s+/g, ' ').trim();
+        const full = (c.textContent || '').replace(/\s+/g, ' ').trim();
+        if (/^正确答案/.test(full) || /^我的答案/.test(full)) {
+          const label = /^正确答案/.test(full) ? 'correct' : 'mine';
+          if (parts.some((p) => p.k === label)) return;
+          const mark = full.slice(own.length).trim() || full.replace(/^(正确答案|我的答案)\s*[：:]?/, '').trim()
+            .replace(/得分\s*[：:].*$/, '').trim();
+          parts.push({ k: label, mark, text: '' });
+        }
+      });
+      parts.forEach((p) => {
+        const val = formatAnswer(p.mark, p.text, options);
+        if (p.k === 'correct' && val) correct = val;
+        // 填空/简答已按「逐空」取到作答，别被外层「我的答案：得分…」覆盖
+        else if (p.k === 'mine' && val && !blanks.length) mine = val;
+      });
+    }
+    const an = node.querySelector('.analysis, .Py_analysis, .answerAnalysis, .Py_answer2');
+    if (an) analysis = domToText(an).replace(/^【?\s*答案解析\s*】?\s*[：:]?/, '').replace(/\s+/g, ' ').trim();
+
+    const numEl = titleEl.querySelector('i');
+    const no = Number((numEl && numEl.textContent || '').trim()) || (i + 1);
+    return {
+      no,
+      type: typeName + (score ? '（' + score + ' 分）' : ''),
+      stem, options, correct, mine, analysis
+    };
+  }
+
+  /* ============================================================
    * 6. 全课程扫描
    * ============================================================ */
   const scanState = { done: false, total: 0, finished: 0, label: '' };
@@ -617,6 +930,7 @@
       });
       const treeDoc = await getDoc(treeUrl);
       chapters = parseChapters(treeDoc);
+      chapters.forEach((ch) => chapterPaths.set(ch.id, ch.path));
     } catch (e) {
       setScanLabel('章节列表读取失败，先读资料区…', 0, 0);
     }
@@ -644,17 +958,11 @@
           const batch = chapters.slice(i, i + 3);
           const res = await Promise.all(batch.map(async (ch) => {
             try {
-              const u = c.oldCourse
-                ? mk('https://mooc1-1.chaoxing.com', '/knowledge/cards', {
-                    clazzid: c.clazzid, courseid: c.courseid, knowledgeid: ch.id,
-                    num: 0, ut: 's', cpi: c.cpi, mooc2: 0
-                  })
-                : mk(mooc1, '/mooc-ans/knowledge/cards', {
-                    clazzid: c.clazzid, courseid: c.courseid, knowledgeid: ch.id,
-                    num: 0, ut: 's', cpi: c.cpi, mooc2: 1
-                  });
-              const d = await getDoc(u);
-              return parseCards(d, ch);
+              // fetchCards 会同时拿到课件与 AttachmentSetting（测验接口要用的 ktoken/enc）
+              const got = await fetchCards(c, ch);
+              if (!got || !got.html) return [];
+              const d = new DOMParser().parseFromString(got.html, 'text/html');
+              return parseCards(stripTags(d), ch);
             } catch (e) { return []; }
           }));
           res.forEach((arr) => chunks.push(...arr));
@@ -771,29 +1079,45 @@
     scanCourse();
   }
 
+  // 目录树两级结构：div.posCatalog_select.firstLayer 是「章」，其下的 .posCatalog_name 是「节」。
+  // 保留「1.1」这类编号，并按章分组，避免旧课程 26 个章节平铺。
   function parseChapters(doc) {
     const out = [];
     const seen = new Set();
-    doc.querySelectorAll('[onclick*="getTeacherAjax"]').forEach((el) => {
-      const m = (el.getAttribute('onclick') || '').match(/getTeacherAjax\(\s*'[^']*'\s*,\s*'[^']*'\s*,\s*'(\d+)'/);
+    let unitNo = '', unitTitle = '';
+    const blocks = doc.querySelectorAll('.posCatalog_select, [onclick*="getTeacherAjax"]');
+    blocks.forEach((el) => {
+      const isFirst = /\.firstLayer|\bfirstLayer\b/.test(String(el.className || ''));
+      if (isFirst) {
+        const t = el.querySelector('.posCatalog_title, span[title]') || el;
+        const nm = (t.getAttribute && t.getAttribute('title')) || '';
+        const noEl = el.querySelector('.posCatalog_sbar, em');
+        unitNo = noEl ? (noEl.textContent || '').trim() : '';
+        unitTitle = (nm || (el.textContent || '')).replace(/\s+/g, ' ').trim();
+        return;
+      }
+      const link = el.matches && el.matches('[onclick*="getTeacherAjax"]') ? el : el.querySelector('[onclick*="getTeacherAjax"]');
+      if (!link) return;
+      const m = (link.getAttribute('onclick') || '').match(/getTeacherAjax\(\s*'[^']*'\s*,\s*'[^']*'\s*,\s*'(\d+)'/);
       if (!m) return;
       const id = m[1];
       if (seen.has(id)) return;
       seen.add(id);
-      let name = el.getAttribute('title') || el.textContent.replace(/\s+/g, ' ').trim();
-      name = name.replace(/^[\d.．\s]+/, '').trim() || id;
-      // 层级：向上数几层 posCatalog_level
-      let level = 0, p = el;
-      while (p && level < 6) { if (p.className && /posCatalog_level/.test(String(p.className))) level++; p = p.parentElement; }
-      out.push({ id, name, level });
+      const noEl = el.querySelector('.posCatalog_sbar, em');
+      const no = noEl ? (noEl.textContent || '').trim() : '';
+      const t = link.getAttribute('title') || (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const title = t.replace(/\s+/g, ' ').trim();
+      out.push({
+        id,
+        name: (no ? no + ' ' : '') + (title || id),
+        level: 1,
+        unitNo,
+        unitTitle
+      });
     });
-    // 按课程目录树生成「第 n 章 / 小节」路径与顺序号
-    const stack = [];
     out.forEach((ch, i) => {
-      const depth = Math.max(0, Math.min(5, ch.level));
-      stack.length = depth + 1;
-      stack[depth] = ch.name;
-      ch.path = stack.filter(Boolean).join(' / ');
+      const head = [ch.unitNo, ch.unitTitle].filter(Boolean).join(' ');
+      ch.path = head || '课程章节';
       ch.order = i;
     });
     return out;
@@ -823,6 +1147,23 @@
       let meta = {};
       try { meta = JSON.parse(f.getAttribute('data') || '{}') || {}; } catch (e) { meta = {}; }
       const objectid = (meta.objectid || meta.objectId || f.getAttribute('objectid') || '').toLowerCase();
+      if (meta.workid) {
+        const wid = String(meta.workid);
+        list.push({
+          key: 'work:' + wid,
+          name: meta.title || meta.name || ('章节测验 ' + wid.slice(0, 6)),
+          kind: 'paper',
+          paperType: /workB/.test(meta.worktype || '') ? '作业' : '章节测验',
+          workid: wid,
+          knowledgeid: ch ? ch.id : '',
+          status: '',
+          chapter: ch ? (ch.path || ch.name) : '',
+          sectionKey: ch ? 'chwork:' + ch.id : '',
+          order: ch ? ch.order : 9000,
+          source: 'chapter'
+        });
+        return;
+      }
       if (!objectid) return;
       const name = meta.name || meta.title || objectid;
       const ext = extOf(name, meta.type);
@@ -1045,16 +1386,20 @@
     if (!raw || !raw.key) return;
     if (raw.kind === 'paper') {
       const isQuiz = raw.source === 'quiz';
+      const isChapter = raw.source === 'chapter';
       ingestPaper({
         key: raw.key,
         name: raw.name,
         kind: 'paper',
-        paperType: isQuiz ? '随堂练习' : '任务',
+        paperType: raw.paperType || (isQuiz ? '随堂练习' : (isChapter ? '章节测验' : '任务')),
         status: raw.status || '',
         url: raw.link || '',
-        sectionKey: isQuiz ? 'paper:quiz' : 'paper:task',
-        chapter: isQuiz ? '随堂练习' : '任务',
-        order: isQuiz ? 2 : 3,
+        workid: raw.workid || '',
+        knowledgeid: raw.knowledgeid || '',
+        questions: raw.questions || null,
+        sectionKey: raw.sectionKey || (isQuiz ? 'paper:quiz' : (isChapter ? 'chwork' : 'paper:task')),
+        chapter: raw.chapter || (isQuiz ? '随堂练习' : (isChapter ? '章节测验' : '任务')),
+        order: raw.order != null ? raw.order : (isQuiz ? 2 : 3),
         source: raw.source || 'task'
       });
       return;
@@ -1109,7 +1454,24 @@
   function ingestPaper(p) {
     if (!p || !p.key) return;
     const old = papers.get(p.key);
-    if (old) { old.status = p.status || old.status; old.url = p.url || old.url; return; }
+    if (old) {
+      old.status = p.status || old.status;
+      old.url = p.url || old.url;
+      old.name = p.name || old.name;
+      if (p.paperType) old.paperType = p.paperType;
+      if (p.workid) old.workid = p.workid;
+      if (p.knowledgeid) old.knowledgeid = p.knowledgeid;
+      if (p.questions && p.questions.length) old.questions = p.questions;
+      const generic = !p.chapter || p.chapter === '章节测验' || p.chapter === '题目';
+      if (p.sectionKey && p.source !== 'dom') {
+        if (!(generic && old.chapter && old.chapter !== '章节测验')) {
+          old.sectionKey = p.sectionKey;
+          old.chapter = p.chapter || old.chapter;
+          if (p.order != null) old.order = p.order;
+        }
+      }
+      return;
+    }
     papers.set(p.key, p);
     if (!statusMap.has(p.key)) statusMap.set(p.key, { state: 'idle', pct: 0, msg: '' });
   }
@@ -1289,10 +1651,59 @@
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
   }
 
-  // 题干/答案 → Word 文档（依赖 @require 的 docx 库）
+  // docx 库：@require 在部分管理器里只注入到沙箱作用域，window.docx 取不到，
+  // 所以按 裸标识符 → window → unsafeWindow → globalThis 依次找，全没有再去 CDN 现拉。
+  function pickDocx() {
+    const cands = [];
+    try { if (typeof docx !== 'undefined' && docx) cands.push(docx); } catch (e) { /* 忽略 */ }
+    try { if (window.docx) cands.push(window.docx); } catch (e) { /* 忽略 */ }
+    try { if (typeof unsafeWindow !== 'undefined' && unsafeWindow && unsafeWindow.docx) cands.push(unsafeWindow.docx); } catch (e) { /* 忽略 */ }
+    try { if (typeof globalThis !== 'undefined' && globalThis.docx) cands.push(globalThis.docx); } catch (e) { /* 忽略 */ }
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i];
+      if (c && c.Document && c.Packer) return c;
+    }
+    return null;
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => { s.onload = s.onerror = null; resolve(); };
+      s.onerror = () => { s.onload = s.onerror = null; reject(new Error('脚本加载失败')); };
+      (document.head || document.documentElement).appendChild(s);
+      setTimeout(() => reject(new Error('脚本加载超时')), 15000);
+    });
+  }
+
+  let docxLoading = null;
+  function ensureDocx() {
+    const hit = pickDocx();
+    if (hit) return Promise.resolve(hit);
+    if (docxLoading) return docxLoading;
+    docxLoading = (async () => {
+      const urls = [
+        'https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.min.js',
+        'https://cdn.jsdelivr.net/npm/docx@7.1.0/build/index.min.js',
+        'https://unpkg.com/docx@7.1.0/build/index.min.js'
+      ];
+      for (let i = 0; i < urls.length; i++) {
+        try { await loadScriptOnce(urls[i]); } catch (e) { continue; }
+        const d = pickDocx();
+        if (d) return d;
+      }
+      docxLoading = null; // 允许下次重试
+      return null;
+    })();
+    return docxLoading;
+  }
+
+  // 题干/答案 → Word 文档（依赖 docx 库）
   async function paperToDocx(p, questions) {
-    const D = window.docx;
-    if (!D || !D.Document) throw new Error('docx 库未加载');
+    const D = await ensureDocx();
+    if (!D || !D.Document) throw new Error('docx 库加载失败');
     const { Document, Packer, Paragraph, TextRun, HeadingLevel } = D;
     const f = ui.exportFields || {};
     const kids = [];
@@ -1562,6 +1973,14 @@
    * ============================================================ */
   function paperUrl(p) {
     const c = ctx();
+    if (p.source === 'chapter' || (p.workid && p.source !== 'quiz' && p.source !== 'exam')) {
+      const rec = chapterCardsCache.get(String(p.knowledgeid || ''));
+      const u = rec ? workApiUrl(c, p, rec) : '';
+      if (u) return u;
+      return 'https://mooc1.chaoxing.com/mooc-ans/work/selectWorkQuestionYiPiYue?workId=' +
+        encodeURIComponent(p.workid || '') + '&courseId=' + encodeURIComponent(c.courseid || '') +
+        '&classId=' + encodeURIComponent(c.clazzid || '');
+    }
     if (p.source === 'exam') {
       const look = '/exam-ans/exam/test/look?courseId=' + encodeURIComponent(c.courseid) +
         '&classId=' + encodeURIComponent(c.clazzid) + '&examId=' + encodeURIComponent(p.examId) +
@@ -1689,6 +2108,40 @@
     return head.concat([body]).join('\n');
   }
 
+  // 结构化题目数组 -> Markdown（章节测验 / 作业 / 考试共用）
+  function questionsToMarkdown(p, qs) {
+    const f = ui.exportFields || {};
+    const on = (k) => !!f[k];
+    const head = [
+      '# ' + (p.name || '题目'),
+      '',
+      '- 类型：' + (p.paperType || '题目'),
+      '- 状态：' + (p.status || ''),
+      '- 题量：' + qs.length + ' 题'
+    ];
+    const src = paperUrl(p);
+    if (src && /^https?:/i.test(src)) head.push('- 来源：' + src);
+    const pick = [];
+    if (on('stem')) pick.push('题目');
+    if (on('correct')) pick.push('标准答案');
+    if (on('mine')) pick.push('我的作答');
+    if (on('analysis')) pick.push('解析');
+    head.push('> 导出字段：' + (pick.join(' · ') || '（未选字段，仅标题）'), '', '---', '');
+
+    const body = qs.map((q, i) => {
+      const lines = ['### ' + (i + 1) + '. ' + (q.type || '')];
+      if (on('stem') && q.stem) lines.push('', q.stem);
+      (q.options || []).forEach((o) => {
+        lines.push('- ' + (o.name ? o.name + '. ' : '') + o.text);
+      });
+      if (on('correct') && q.correct) lines.push('', '**标准答案：** ' + q.correct);
+      if (on('mine') && q.mine) lines.push('', '**我的作答：** ' + q.mine);
+      if (on('analysis') && q.analysis) lines.push('', '**解析：** ' + q.analysis);
+      return lines.join('\n');
+    });
+    return head.concat([body.join('\n\n')]).join('\n');
+  }
+
   // 把页面文本切成「题号 / 题型 / 题干 / 我的作答 / 标准答案 / 解析」
   function splitQuestions(text) {
     const out = [];
@@ -1768,7 +2221,15 @@
       let text = '';
       let quizJson = null;
 
-      if (p.source === 'quiz') {
+      if (p.source === 'chapter' || p.workid) {
+        // 章节测验 / 课内作业：走 /mooc-ans/api/work 拿到整张卷子
+        if (p.questions && p.questions.length) {
+          questions = p.questions;
+        } else {
+          questions = await fetchWorkQuestions(ctx(), p);
+        }
+        text = questions.map((q) => (q.no || '') + '. ' + (q.type || '') + '\n' + (q.stem || '')).join('\n');
+      } else if (p.source === 'quiz') {
         const activeId = ((p.url || '').match(/activeId=(\d+)/) || [])[1];
         if (!activeId) throw new Error('缺少随堂练习 id');
         const r = await httpGet('https://mobilelearn.chaoxing.com/v2/apis/studentQuestion/getAnswerResult?activeId=' + activeId);
@@ -1780,6 +2241,9 @@
       } else {
         const doc = await getDoc(paperUrl(p));
         text = domToText(doc.body || doc.documentElement);
+        if (/\[3004\]|没有此页面访问权限/.test(text)) {
+          throw new Error(p.source === 'exam' ? '网页端取不到试卷（多为仅限手机 APP 或未开放查看）' : '没有查看权限（需先完成作答）');
+        }
         if (p.source === 'exam' && text.length < 500) {
           text += '\n\n说明：该考试为在线答卷，题目正文未随页面直接返回（平台限制），可在浏览器中打开完整试卷。\n' + paperUrl(p);
         } else if (text.length < 30) {
@@ -1797,9 +2261,12 @@
         saveBlobFile(blob, safeName + '.docx');
         setStatus(key, { state: 'done', pct: 100, msg: '已导出 DOCX（' + questions.length + ' 题）' });
       } catch (e) {
-        const md = p.source === 'quiz' ? quizToMarkdown(quizJson, p) : composePaper(p, text);
+        let md;
+        if (p.source === 'quiz') md = quizToMarkdown(quizJson, p);
+        else if (questions.length) md = questionsToMarkdown(p, questions);
+        else md = composePaper(p, text);
         saveText(md, safeName + '.md');
-        setStatus(key, { state: 'done', pct: 100, msg: '已导出 Markdown（Word 组件不可用）' });
+        setStatus(key, { state: 'done', pct: 100, msg: '已导出 MD（' + cleanErr(e) + '）' });
       }
     } catch (e) {
       setStatus(key, { state: 'error', msg: cleanErr(e) });
@@ -1875,6 +2342,7 @@
   .spacer { flex: 1 1 auto; }
   .icon { border: 0; background: transparent; color: var(--ink-2); font-size: 12px; line-height: 1; padding: 4px 5px; border-radius: 2px; cursor: pointer; letter-spacing: 1px; }
   .icon:hover { background: #efe7d4; color: var(--zhu); }
+  .icon:disabled { opacity: .4; cursor: default; background: transparent; color: var(--ink-2); }
   .icon#updateBtn.is-new { background: var(--zhu); color: #fdf6e8; border-radius: 2px; }
   .icon#updateBtn.is-checking { color: var(--ink3); }
   .tabs { display: flex; gap: 14px; padding: 0 12px; border-bottom: 1px solid var(--line-soft); background: var(--paper-2); }
@@ -1892,7 +2360,7 @@
     font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   .upd-card {
-    position: relative; width: 340px; max-width: 92%; background: var(--paper);
+    position: relative; box-sizing: border-box; width: 340px; max-width: 92%; background: var(--paper);
     border: 1px solid var(--line); border-radius: 6px; padding: 22px 24px;
     box-shadow: 0 12px 34px rgba(66, 48, 20, .3); overflow: hidden;
     font-family: var(--font-body);
@@ -1911,6 +2379,13 @@
   .upd-lbl { font-size: 11px; color: var(--ink3); letter-spacing: 1px; margin-bottom: 4px; }
   .upd-ver { font-family: var(--font-display); font-size: 21px; font-variant-numeric: tabular-nums; }
   .upd-status { font-size: 13px; font-weight: 500; margin-bottom: 12px; letter-spacing: 1px; }
+  .upd-ta {
+    width: 100%; height: 76px; resize: none; margin-bottom: 12px; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 3px; background: var(--paper-2); color: var(--ink);
+    font-size: 12px; line-height: 1.6; word-break: break-all; box-sizing: border-box;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  .upd-ta:focus { outline: 1px solid var(--zhu); }
   .upd-notes { background: var(--paper-2); border: 1px solid var(--line-soft); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; }
   .upd-nl { font-family: var(--font-display); font-size: 12px; color: var(--ink); letter-spacing: 1px; margin-bottom: 6px; }
   .upd-notes ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--ink2); line-height: 1.7; }
@@ -2048,7 +2523,7 @@
       <span class="spacer"></span>
       <button class="icon" id="updateBtn" title="检查更新">↻ 更新</button>
       <button class="icon" id="scan" title="扫描整门课程">扫描</button>
-      <button class="icon" id="refresh" title="重新读取当前页面">&#8635;</button>
+      <button class="icon" id="refresh" title="重新读取当前页面上已加载的资源">重读</button>
       <button class="icon" id="collapse" title="收起">&#8211;</button>
     </div>
     <div class="tabs" id="tabs">
@@ -2109,6 +2584,15 @@
     if (ui.tab === 'videos') return videos;
     if (ui.tab === 'papers') return papers;
     return docs;
+  }
+
+  function paperTag(p) {
+    const t = String((p && p.paperType) || '');
+    if (/考试/.test(t)) return '考试';
+    if (/测验/.test(t)) return '测验';
+    if (/随堂|练习/.test(t)) return '练习';
+    if (/作业/.test(t)) return '作业';
+    return '题目';
   }
 
   function typeClass(group) {
@@ -2243,6 +2727,7 @@
     $('#groupBy').textContent = ui.groupBy === 'place' ? '位置' : '名称';
     shadow.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.t === ui.tab));
     renderList();
+    updateFoot();
   }
 
   function renderList() {
@@ -2253,9 +2738,15 @@
     if (!items.length) {
       const div = document.createElement('div');
       div.className = 'empty';
-      div.innerHTML = ui.tab === 'papers'
-        ? '暂无题目记录<br>点击右上角「扫描」读取作业与考试'
-        : '暂未发现资源<br>点击右上角「扫描」读取整门课程';
+      if (ui.tab === 'docs' && ui.filter !== 'all') {
+        div.innerHTML = '当前筛选没有匹配资源<br>点「全部」看看其他类型';
+      } else if (ui.tab === 'papers') {
+        div.innerHTML = '暂无题目记录<br>点击右上角「扫描」读取章节测验、作业与考试';
+      } else if (ui.tab === 'videos') {
+        div.innerHTML = '暂无视频<br>本章节没有视频任务点，或还没扫描';
+      } else {
+        div.innerHTML = '暂未发现资源<br>点击右上角「扫描」读取整门课程';
+      }
       listEl.appendChild(div);
       updateCounters();
       return;
@@ -2329,7 +2820,7 @@
       const tag = document.createElement('span');
       const group = ui.tab === 'papers' ? 'paper' : item.group;
       tag.className = 'tag ' + typeClass(group);
-      tag.textContent = ui.tab === 'papers' ? (item.paperType === '考试' ? '考试' : '作业') : (GROUP_LABEL[item.group] || '其他');
+      tag.textContent = ui.tab === 'papers' ? paperTag(item) : (GROUP_LABEL[item.group] || '其他');
 
       const meta = document.createElement('div');
       meta.className = 'meta';
@@ -2340,7 +2831,11 @@
       const sub = document.createElement('div');
       sub.className = 'sub';
       const sizeEl = document.createElement('span');
-      sizeEl.textContent = ui.tab === 'papers' ? '' : fmtSize(item.size);
+      if (ui.tab === 'papers') {
+        sizeEl.textContent = (item.questions && item.questions.length) ? item.questions.length + ' 题' : (item.paperType || '');
+      } else {
+        sizeEl.textContent = fmtSize(item.size);
+      }
       const durEl = document.createElement('span');
       durEl.className = 'pt';
       if (item.duration) durEl.textContent = '时长 ' + fmtDuration(item.duration);
@@ -2367,7 +2862,9 @@
       act.className = 'btn act';
       act.textContent = ui.tab === 'papers' ? '导出' : (st.state === 'done' ? '重新下载' : (st.state === 'needpreview' ? '打开' : '下载'));
       act.addEventListener('click', () => {
-        if (st.state === 'needpreview') {
+        // 状态要以 statusMap 的最新值为准（闭包里的 st 是建行时的快照）
+        const cur = statusMap.get(item.key) || { state: 'idle' };
+        if (cur.state === 'needpreview') {
           const owner = owners.get(item.key);
           if (owner && item.objectid) {
             owner.postMessage({ [MSG]: 1, type: 'OPEN', key: item.key, objectid: item.objectid }, '*');
@@ -2375,8 +2872,10 @@
           }
           return;
         }
-        if (st.state === 'downloading' || st.state === 'resolving') return;
-        if (st.state === 'done') statusMap.set(item.key, { state: 'idle', pct: 0, msg: '' });
+        if (cur.state === 'downloading' || cur.state === 'resolving' || cur.state === 'queued') return;
+        if (cur.state === 'done' || cur.state === 'error' || cur.state === 'needpreview') {
+          statusMap.set(item.key, { state: 'idle', pct: 0, msg: '' });
+        }
         enqueue([item.key]);
       });
 
@@ -2429,10 +2928,15 @@
   }
 
   function updateFoot() {
+    const scanBtn = $('#scan');
+    if (scanBtn) scanBtn.disabled = !!ui.scanning;
     const total = queue.length + running;
-    let text = total > 0 ? '队列 ' + total + ' 项进行中' : '空闲';
+    // 队列优先：扫描完成后底栏不该一直糊着「扫描完成」，把下载进度吞掉
+    let text;
     if (ui.scanning) text = scanState.label || '扫描中…';
+    else if (total > 0) text = '队列 ' + total + ' 项进行中';
     else if (scanState.done) text = scanState.label;
+    else text = '空闲';
     $('#queueInfo').textContent = text;
     $('#cancel').style.display = (queue.length || running) ? 'inline' : 'none';
   }
@@ -2440,13 +2944,22 @@
   /* ---------- 12.2 公告栏（借鉴小雅辅助工具：远程 JSON + 缓存 + 内置兜底） ---------- */
   const NOTICE_CFG = {
     url: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/notice.json',
+    // 版本号的唯一真相：发布页脚本头里的 @version。只发脚本、忘了改 notice.json 也不会误报
+    scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.2 已发布 · 旧版课程兼容',
+      title: '📢 v0.0.0.3 已发布 · 章节测验/练习题全量导出',
       items: [
-        '旧版泛雅课程（公选课等）现已支持自动扫描',
-        '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
-        '提示：进入课程页即自动扫描，题目导出字段在「题目」页自由组合'
+        '章节里的「课前测验 / 课后练习 / 课内作业」现在会被识别并整卷导出（题干＋选项＋标准答案＋我的作答）',
+        '旧版泛雅课程按「章—节」两级目录归位，不再平铺',
+        '修复「重新下载 / 再次导出」点击无反应的问题',
+        '顶栏按钮：扫描期间置灰、重读给出提示、更新弹窗区分「当前版本 / 发布版」',
+        '检查更新改为读发布页脚本头的 @version：只要推了新版脚本就会提示，不必再同步维护 notice.json',
+        '底栏不再被「扫描完成」永久占用，下载队列进度能看见',
+        '剪贴板被拒时弹出「下载直链」窗口，完整链接可全选复制',
+        '筛选无结果、清理记录、取消排队都有明确反馈',
+        'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
+        '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
       ]
     }
   };
@@ -2486,9 +2999,11 @@
       const cached = store.get(NOTICE_CFG.cacheKey, null);
       if (cached) { renderNotice(cached); }
       else { renderNotice(NOTICE_CFG.fallback); try { store.set(NOTICE_CFG.cacheKey, NOTICE_CFG.fallback); } catch (e) {} }
-      httpGet(NOTICE_CFG.url).then((r) => {
+      httpGet(NOTICE_CFG.url + '?t=' + Date.now()).then((r) => {
         const data = parseJson(r.text);
         if (!data || data.__html || !data.title) return;
+        // 远端公告还是旧版本的文案时，保留本地内置的更新说明
+        if (data.version && compareVersion(data.version, VERSION) < 0) return;
         try { store.set(NOTICE_CFG.cacheKey, data); } catch (e) {}
         renderNotice(data);
       }).catch(() => {});
@@ -2496,7 +3011,7 @@
   }
 
   /* ---------- 12.3 检查更新（借鉴小雅：头部三态按钮 + 更新弹窗 + 24h 静默自检） ---------- */
-  const UPDATE_STATE = { isLoaded: false, isChecking: false, info: null, error: '', hasNew: false };
+  const UPDATE_STATE = { isLoaded: false, isChecking: false, info: null, error: '', warn: '', hasNew: false, floor: '', downgrade: false };
   let updateModal = null;
 
   function compareVersion(a, b) {
@@ -2521,34 +3036,75 @@
     if (updateModal) renderUpdateModal();
   }
 
-  function checkUpdate(manual) {
+  // 拉发布页那份 .user.js，从脚本头里取 @version（发版即生效，不用同步维护 notice.json）
+  async function fetchPublishedVersion() {
+    try {
+      const r = await httpGet(NOTICE_CFG.scriptUrl + '?t=' + Date.now());
+      const text = String(r.text || '');
+      const m = text.match(/^\/\/\s*@version\s+([0-9][\w.\-]*)\s*$/m);
+      return m ? m[1].trim() : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  async function checkUpdate(manual) {
     if (UPDATE_STATE.isChecking) return;
     UPDATE_STATE.isChecking = true;
     UPDATE_STATE.error = '';
+    UPDATE_STATE.warn = '';
     setUpdateBtn();
-    httpGet(NOTICE_CFG.url + '?t=' + Date.now()).then((r) => {
-      const data = parseJson(r.text);
-      if (!data || data.__html || !data.version) throw new Error('更新清单缺少 version');
-      UPDATE_STATE.info = data;
+    try {
+      // 公告/更新说明属于「锦上添花」，取不到不算失败
+      let notice = null;
+      try {
+        const nr = await httpGet(NOTICE_CFG.url + '?t=' + Date.now());
+        const nd = parseJson(nr.text);
+        if (nd && !nd.__html && nd.title) notice = nd;
+      } catch (e) { notice = null; }
+
+      const headVer = await fetchPublishedVersion();
+      const latest = headVer || (notice && notice.version) || '';
+      if (!latest) throw new Error('取不到发布版本号');
+
+      // 版本降级保护：本机装过更高的版本（比如从 1.2.1 回退到 0.0.0.3）时，
+      // 发布页里那份"数字更大"的旧脚本会被误判成新版，点一下就把好脚本换回旧版。
+      const floorStored = String(store.get('version_floor', VERSION) || VERSION);
+      const floor = compareVersion(VERSION, floorStored) > 0 ? VERSION : floorStored;
+      if (compareVersion(floor, floorStored) > 0) { try { store.set('version_floor', floor); } catch (e) { /* 忽略 */ } }
+      UPDATE_STATE.floor = floor;
+      UPDATE_STATE.downgrade = compareVersion(latest, floor) < 0;
+      if (!headVer) UPDATE_STATE.warn = '发布页没解析到 @version，本次用更新清单里的版本号';
+
+      // 远端公告若还停在旧版本，文案会误导（写着 v1.0.0.2 的更新说明），改用本地内置说明
+      const stale = !!(notice && notice.version && compareVersion(notice.version, VERSION) < 0);
+      const base = (!stale && notice && notice.title) ? notice : NOTICE_CFG.fallback;
+      const info = Object.assign({}, notice || {}, {
+        version: latest,
+        title: base.title,
+        items: base.items || [],
+        notes: stale ? [] : ((notice && notice.notes) || [])
+      });
+      UPDATE_STATE.info = info;
       UPDATE_STATE.isLoaded = true;
-      UPDATE_STATE.hasNew = compareVersion(data.version, VERSION) > 0;
-      try { store.set(NOTICE_CFG.cacheKey, data); } catch (e) {}
-      renderNotice(data);
+      UPDATE_STATE.hasNew = compareVersion(latest, VERSION) > 0 && !UPDATE_STATE.downgrade;
+      try { store.set(NOTICE_CFG.cacheKey, info); } catch (e) {}
+      renderNotice(info);
       store.set('update_last_check', Date.now());
       if (!manual && UPDATE_STATE.hasNew) {
-        const key = 'update_notified_' + data.version;
+        const key = 'update_notified_' + latest;
         if (store.get(key, null) !== '1') {
-          toast('发现新版本 ' + data.version + ' · 点右上角「有新版」更新');
+          toast('发现新版本 ' + latest + ' · 点右上角「有新版」更新');
           store.set(key, '1');
         }
       }
-    }).catch((e) => {
+    } catch (e) {
       UPDATE_STATE.error = cleanErr(e);
       UPDATE_STATE.hasNew = false;
-    }).finally(() => {
+    } finally {
       UPDATE_STATE.isChecking = false;
       setUpdateBtn();
-    });
+    }
   }
 
   function renderUpdateModal() {
@@ -2559,10 +3115,14 @@
     const info = UPDATE_STATE.info || {};
     const latest = info.version || '—';
     const hasInfo = !!info.version;
-    const hasNew = hasInfo && compareVersion(latest, VERSION) > 0;
+    const hasNew = hasInfo && compareVersion(latest, VERSION) > 0 && !UPDATE_STATE.downgrade;
+    const behind = hasInfo && !hasNew && compareVersion(latest, VERSION) <= 0;
     const status = UPDATE_STATE.isChecking ? '正在检查更新'
       : (UPDATE_STATE.error ? '检查失败：' + UPDATE_STATE.error
-      : (hasInfo ? (hasNew ? '发现新版本 ' + latest : '当前已是最新版本') : '尚未检查'));
+      : (hasInfo ? (hasNew ? '发现新版本 ' + latest
+        : (UPDATE_STATE.downgrade
+          ? '发布版 ' + latest + ' 低于本机装过的 ' + UPDATE_STATE.floor + '，已忽略'
+          : (behind ? '本地 ' + VERSION + ' 比发布版 ' + latest + ' 更新' : '当前已是最新版本'))) : '尚未检查'));
     const statusColor = UPDATE_STATE.error ? '#8c2f24' : (hasNew ? 'var(--cui)' : 'var(--dai)');
     const notes = Array.isArray(info.notes) ? info.notes : [];
     const dlUrl = info.downloadURL || 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js';
@@ -2571,13 +3131,14 @@
       '<div class="upd-card">' +
         '<div class="upd-bar"></div>' +
         '<div class="upd-head"><div class="upd-ico">↻</div><div><div class="upd-h3">脚本更新</div>' +
-        '<div class="upd-sub">通过 Gitee 版本清单检查新版</div></div></div>' +
+        '<div class="upd-sub">读取发布页脚本头的 @version</div></div></div>' +
         '<div class="upd-cards">' +
           '<div class="upd-card2"><div class="upd-lbl">当前版本</div><div class="upd-ver" style="color:var(--dai)">' + VERSION + '</div></div>' +
-          '<div class="upd-card2' + (hasNew ? ' is-new' : '') + '"><div class="upd-lbl">最新版本</div>' +
+          '<div class="upd-card2' + (hasNew ? ' is-new' : '') + '"><div class="upd-lbl">' + (behind ? '发布版' : '最新版本') + '</div>' +
           '<div class="upd-ver" style="color:' + (hasNew ? 'var(--cui)' : 'var(--dai)') + '">' + latest + '</div></div>' +
         '</div>' +
         '<div class="upd-status" style="color:' + statusColor + '">' + status + '</div>' +
+        (UPDATE_STATE.warn ? '<div class="upd-sub" style="margin-top:-6px">' + escapeHtml(UPDATE_STATE.warn) + '</div>' : '') +
         (notes.length ? '<div class="upd-notes"><div class="upd-nl">更新内容</div><ul>' +
           notes.map((n) => '<li>' + escapeHtml(n) + '</li>').join('') + '</ul></div>' : '') +
         '<div class="upd-btns">' +
@@ -2658,7 +3219,8 @@
       let url = '';
       if (item.kind === 'video') {
         const info = await videoInfo(item.objectid);
-        url = info.download || info.http;
+        // 与下载链路保持一致：CDN 给的常是 http，https 页面里统一升到 https
+        url = String(info.download || info.http || '').replace(/^http:\/\//i, 'https://');
       } else if (item.link) {
         url = item.link;
       } else {
@@ -2667,10 +3229,43 @@
       }
       if (!url) throw new Error('未取到链接');
       const copied = await copyText(url);
-      toast(copied ? '直链已复制' : '已生成直链，请手动复制：' + url.slice(0, 40) + '…');
+      if (copied) { toast('直链已复制'); return; }
+      showLinkDialog(item.name, url);
     } catch (e) {
       toast('复制失败：' + cleanErr(e));
     }
+  }
+
+  // 剪贴板被拒时兜底：弹窗里给完整直链，自动全选，可直接 Ctrl+C
+  function showLinkDialog(title, url) {
+    const mask = document.createElement('div');
+    mask.className = 'upd-mask';
+    const card = document.createElement('div');
+    card.className = 'upd-card';
+    card.style.width = '430px';
+    card.innerHTML =
+      '<div class="upd-bar"></div>' +
+      '<div class="upd-head"><div class="upd-ico">链</div><div>' +
+      '<div class="upd-h3">下载直链</div>' +
+      '<div class="upd-sub">' + escapeHtml(String(title || '').slice(0, 40)) + '</div></div></div>' +
+      '<textarea class="upd-ta" readonly spellcheck="false"></textarea>' +
+      '<div class="upd-btns"><button class="ubtn" id="lk-close">关闭</button>' +
+      '<button class="ubtn primary" id="lk-copy">复制</button></div>';
+    mask.appendChild(card);
+    shadow.appendChild(mask);
+
+    const ta = card.querySelector('.upd-ta');
+    ta.value = url;
+    setTimeout(() => { try { ta.focus(); ta.select(); } catch (e) { /* 忽略 */ } }, 40);
+
+    const close = () => { try { mask.remove(); } catch (e) { /* 忽略 */ } };
+    card.querySelector('#lk-close').addEventListener('click', close);
+    mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
+    card.querySelector('#lk-copy').addEventListener('click', async () => {
+      const ok = await copyText(url);
+      if (ok) { toast('直链已复制'); close(); }
+      else { try { ta.focus(); ta.select(); } catch (e) { /* 忽略 */ } toast('已选中，按 Ctrl+C 复制'); }
+    });
   }
 
   /* ---------- 12.1 交互 ---------- */
@@ -2725,11 +3320,15 @@
   });
 
   $('#refresh').addEventListener('click', () => {
+    const before = docs.size + videos.size + papers.size;
     seenSig.clear();
     broadcast({ type: 'HELLO' });
     const items = scanAll();
     items.forEach((it) => ingest(it, null));
     render();
+    const added = docs.size + videos.size + papers.size - before;
+    setScanLabel(added > 0 ? '已从当前页面补到 ' + added + ' 项' : '当前页面没有新资源', scanState.finished, scanState.total);
+    toast(added > 0 ? '补到 ' + added + ' 项' : '当前页面没有新资源');
   });
 
   $('#scan').addEventListener('click', () => {
@@ -2741,8 +3340,15 @@
   });
 
   $('#clear').addEventListener('click', () => {
-    statusMap.forEach((st, k) => { if (st.state === 'done' || st.state === 'error') statusMap.set(k, { state: 'idle', pct: 0, msg: '' }); });
+    let n = 0;
+    statusMap.forEach((st, k) => {
+      if (st.state === 'done' || st.state === 'error' || st.state === 'needpreview') {
+        statusMap.set(k, { state: 'idle', pct: 0, msg: '' });
+        n++;
+      }
+    });
     render();
+    toast(n ? '已清理 ' + n + ' 条下载记录' : '没有可清理的记录');
   });
 
   $('#foldAll').addEventListener('click', () => {

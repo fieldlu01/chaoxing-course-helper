@@ -1,18 +1,23 @@
 {
-  "title": "📢 v1.0.0.2 已发布 · 旧版课程兼容",
+  "title": "📢 v0.0.0.3 已发布 · 章节测验整卷导出",
   "items": [
-    "旧版泛雅课程（公选课等）现已支持自动扫描（toOld 目录 + 旧版卡片接口）",
-    "🔄 新增「检查更新」：公告栏右上角，24 小时静默自检一次",
+    "章节里的「课前测验 / 课后练习 / 课内作业」现在能识别并整卷导出：题干、选项、标准答案、我的作答、解析",
+    "旧版泛雅课程按「章—节」两级目录归位，不再把 26 个章节平铺成一排",
+    "题目导出修好了 Word 链路：docx 库取不到时会换 CDN 现拉，实在失败才退回 Markdown 并写明原因",
     "🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
-    "提示：进入课程页即自动扫描，题目导出字段在「题目」页自由组合",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
-  "version": "1.0.0.2",
+  "version": "0.0.0.3",
   "notes": [
-    "兼容旧版泛雅课程（公选课等）：toOld 目录 + 旧版卡片接口",
-    "修复空缓存毒化：扫描为空不再落缓存，6 小时内也不会秒开空列表",
-    "新增国风「检查更新」弹窗（右上角 ↻ 更新）与 24 小时静默自检",
-    "公告栏上线：远程 notice.json 可随时下发通知"
+    "新增：章节测验/课内作业识别与整卷导出（/mooc-ans/api/work，需 ktoken + enc + courseid）",
+    "新增：递归扫描同源 iframe（cards → work 模块 → 题目页三层）",
+    "新增：题型化答案解析（单选映射选项正文、多选逐项、判断题、填空逐空）",
+    "修复：重新下载/再次导出按钮点不动（闭包拿到的是建行时的状态快照）",
+    "修复：底栏被「扫描完成」永久占用，下载队列进度看不见",
+    "修复：剪贴板被拒时只给出截断 40 字的链接，改为弹出完整直链窗口",
+    "修复：Word 导出静默降级——多作用域查找 docx，并支持 3 个 CDN 懒加载",
+    "优化：扫描期间按钮置灰、重读给出提示、更新弹窗区分「当前版本 / 发布版」",
+    "优化：检查更新改读发布页脚本头的 @version，不再依赖 notice.json 的版本号"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://gitee.com/fieldlu/chaoxing-course-helper"
