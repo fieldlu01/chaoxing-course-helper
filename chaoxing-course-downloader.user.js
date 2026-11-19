@@ -23,7 +23,6 @@
 // @exclude      https://sso.chaoxing.com/*
 // @connect      gitee.com
 // @connect      raw.giteeusercontent.com
-// @connect      chaoxing.com
 // @require      https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.min.js
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
