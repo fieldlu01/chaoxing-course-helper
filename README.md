@@ -3,7 +3,7 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.3-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.4-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
@@ -29,7 +29,7 @@
 - **视频**：列出教学视频（含时长、大小），点击下载交给浏览器；大文件建议用「复制链接」丢给 IDM / Motrix / aria2。
 - **题目**：章节测验 / 作业 / 考试 / 随堂练习都可整卷导出为 **.docx**（题干＋选项＋标准答案＋我的作答＋解析），导出字段可在「题目」页自由组合。
 
-面板可拖动、可收起，位置与选中标签会记住。
+面板可**拖动**、**八向拉伸**、可收起，尺寸/位置/选中标签都会记住。
 
 ## 能力边界
 
@@ -42,6 +42,18 @@
 | 作业题目 | ✅ 导出 DOCX | `/mooc2/work/view`：文本切分题干 + 我的答案 + 标准答案 |
 | 考试题目 | ✅ 导出 DOCX | `/exam-ans/exam/test/reVersionPaperMarkContentNew`：题干 + 我的答案 + 正确答案 + 知识点 |
 | 随堂练习 | ✅ 导出 DOCX | 任务页 `li[activetype=42]` 列表 + `/v2/apis/studentQuestion/getAnswerResult` 接口：题干、选项、标准答案（逐空）、我的作答、得分 |
+
+## 面板拉伸
+
+面板四边与四角都是把手（右下角有对角标），按住任意一边拖动即可调整大小：
+
+- 最小 320 × 220，最大不超过视口（留 8px 边距）
+- 拉伸期间改成 flex 列布局，中间的资源列表自动吃掉剩余高度，列表内部滚动，标题栏/工具栏不跟着变形
+- 尺寸与位置写入 `GM_setValue`，刷新、切页、收起再展开都保留
+- **双击右下角角标**恢复默认大小
+- 拖动标题栏移动、拖动边角改大小，两种操作互不干扰
+
+> 实现参照 jQuery UI `resizable` 的八向 `handles` + `dx/dy` + `_respectSize` 约束模型（拖动西/北边时同步位移，触到最小尺寸把对侧钉住），没有引入依赖。
 
 ## 排序与分组（目录树）
 
@@ -117,6 +129,11 @@
 
 
 ## 更新记录
+
+### 1.0.0.4（2026-11-19）
+
+- **面板可自由拉伸**：八个方向把手 + 最小/最大约束，尺寸与位置持久化，双击角标复位。
+- 修掉一个连带问题：展开面板时原来写死 `display: block`，会盖掉拉伸所需的 flex 列布局，现改为不写内联 display。
 
 ### 1.0.0.3（2026-11-19）
 

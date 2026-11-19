@@ -1,13 +1,14 @@
 {
-  "title": "📢 v1.0.0.3 已发布 · 章节测验整卷导出",
+  "title": "📢 v1.0.0.4 已发布 · 面板可自由拉伸",
   "items": [
     "章节里的「课前测验 / 课后练习 / 课内作业」现在能识别并整卷导出：题干、选项、标准答案、我的作答、解析",
+    "面板八向可拉伸：拖右下角（或任意边）调大小，尺寸与位置自动记忆，双击角标恢复默认",
     "旧版泛雅课程按「章—节」两级目录归位，不再把 26 个章节平铺成一排",
     "题目导出修好了 Word 链路：docx 库取不到时会换 CDN 现拉，实在失败才退回 Markdown 并写明原因",
     "🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
-  "version": "1.0.0.3",
+  "version": "1.0.0.4",
   "notes": [
     "新增：章节测验/课内作业识别与整卷导出（/mooc-ans/api/work，需 ktoken + enc + courseid）",
     "新增：递归扫描同源 iframe（cards → work 模块 → 题目页三层）",

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.3
+// @version      1.0.0.4
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.3';
+  const VERSION = '1.0.0.4';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -551,6 +551,7 @@
     selected: new Set(),
     collapsed: !!store.get('collapsed', false),
     pos: store.get('pos', null),
+    size: store.get('size', null),
     scanning: false
   };
 
@@ -2505,6 +2506,25 @@
     opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; max-width: 90%;
   }
   .toast.show { opacity: .95; }
+  /* 可拉伸：sized 态改成 flex 列布局，列表吃掉剩余高度 */
+  .panel.sized { display: flex; flex-direction: column; }
+  .panel.sized .head, .panel.sized .tabs, .panel.sized .toolbar,
+  .panel.sized .filters, .panel.sized .notice, .panel.sized .foot { flex: 0 0 auto; }
+  .panel.sized .list { flex: 1 1 auto; max-height: none; min-height: 56px; }
+  .rs { position: absolute; z-index: 6; touch-action: none; }
+  .rs-n { top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+  .rs-s { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+  .rs-w { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+  .rs-e { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+  .rs-nw { left: 0; top: 0; width: 11px; height: 11px; cursor: nwse-resize; }
+  .rs-ne { right: 0; top: 0; width: 11px; height: 11px; cursor: nesw-resize; }
+  .rs-sw { left: 0; bottom: 0; width: 11px; height: 11px; cursor: nesw-resize; }
+  .rs-se { right: 0; bottom: 0; width: 11px; height: 11px; cursor: nwse-resize; }
+  .rs-se::after {
+    content: ""; position: absolute; right: 2px; bottom: 2px; width: 6px; height: 6px;
+    border-right: 1px solid #b3a68d; border-bottom: 1px solid #b3a68d; pointer-events: none;
+  }
+  .panel.sized .rs-se::after { border-color: var(--zhu); }
   .fab {
     position: fixed; right: 18px; bottom: 86px; z-index: 2147483000;
     border: 1px solid var(--line, #d9cdb3); background: #a63a2f; color: #fdf6e8;
@@ -2948,7 +2968,7 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.3 已发布 · 章节测验/练习题全量导出',
+      title: '📢 v1.0.0.4 已发布 · 面板可自由拉伸',
       items: [
         '章节里的「课前测验 / 课后练习 / 课内作业」现在会被识别并整卷导出（题干＋选项＋标准答案＋我的作答）',
         '旧版泛雅课程按「章—节」两级目录归位，不再平铺',
@@ -2959,6 +2979,7 @@
         '剪贴板被拒时弹出「下载直链」窗口，完整链接可全选复制',
         '筛选无结果、清理记录、取消排队都有明确反馈',
         'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
+        '新增：面板八向可拉伸，右下拉对角标调大小，尺寸与位置自动记忆，双击角标恢复默认',
         '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
       ]
     }
@@ -3393,7 +3414,8 @@
   function setCollapsed(v) {
     ui.collapsed = v;
     store.set('collapsed', v);
-    panelEl.style.display = v ? 'none' : 'block';
+    // 展开时不要写死 block，否则会盖掉 .panel.sized 的 flex 列布局
+    panelEl.style.display = v ? 'none' : '';
     fabEl.style.display = v ? 'block' : 'none';
   }
 
@@ -3430,6 +3452,107 @@
       const r = panelEl.getBoundingClientRect();
       ui.pos = { left: Math.round(r.left), top: Math.round(r.top) };
       store.set('pos', ui.pos);
+    });
+  })();
+
+  /* ---------- 12.2b 拉伸（参照 jQuery UI resizable 的八向把手 + dx/dy 约束模型） ---------- */
+  (function resize() {
+    const MIN_W = 320, MIN_H = 220, EDGE = 4;
+
+    const dirs = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'];
+    dirs.forEach((d) => {
+      const h = document.createElement('div');
+      h.className = 'rs rs-' + d;
+      h.dataset.dir = d;
+      panelEl.appendChild(h);
+    });
+
+    function fitToViewport(size) {
+      const w = Math.min(Math.max(MIN_W, size.w), Math.max(MIN_W, window.innerWidth - 12));
+      const h = Math.min(Math.max(MIN_H, size.h), Math.max(MIN_H, window.innerHeight - 12));
+      return { w, h };
+    }
+
+    function applySize(size) {
+      if (!size || !size.w || !size.h) return;
+      const s = fitToViewport(size);
+      panelEl.classList.add('sized');
+      panelEl.style.width = Math.round(s.w) + 'px';
+      panelEl.style.height = Math.round(s.h) + 'px';
+    }
+    if (ui.size) applySize(ui.size);
+
+    let st = null;
+    function begin(e, dir) {
+      const r = panelEl.getBoundingClientRect();
+      // 先钉成 left/top 定位，四边拉伸才不会跳
+      panelEl.style.left = r.left + 'px';
+      panelEl.style.top = r.top + 'px';
+      panelEl.style.right = 'auto';
+      panelEl.style.bottom = 'auto';
+      if (!panelEl.classList.contains('sized')) {
+        panelEl.classList.add('sized');
+        panelEl.style.width = r.width + 'px';
+        panelEl.style.height = r.height + 'px';
+      }
+      st = { dir, x: e.clientX, y: e.clientY, l: r.left, t: r.top, w: r.width, h: r.height };
+    }
+
+    panelEl.addEventListener('pointerdown', (e) => {
+      const h = e.target && e.target.closest ? e.target.closest('.rs') : null;
+      if (!h) return;
+      begin(e, h.dataset.dir);
+      try { h.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    panelEl.addEventListener('pointermove', (e) => {
+      if (!st) return;
+      const dx = e.clientX - st.x;
+      const dy = e.clientY - st.y;
+      let l = st.l, t = st.t, w = st.w, h = st.h;
+      if (st.dir.indexOf('e') >= 0) w = st.w + dx;
+      if (st.dir.indexOf('s') >= 0) h = st.h + dy;
+      if (st.dir.indexOf('w') >= 0) { w = st.w - dx; l = st.l + dx; }
+      if (st.dir.indexOf('n') >= 0) { h = st.h - dy; t = st.t + dy; }
+      // 触到最小尺寸时把另一侧钉住，避免面板整体位移
+      if (w < MIN_W) { if (st.dir.indexOf('w') >= 0) l = st.l + (st.w - MIN_W); w = MIN_W; }
+      if (h < MIN_H) { if (st.dir.indexOf('n') >= 0) t = st.t + (st.h - MIN_H); h = MIN_H; }
+      w = Math.min(w, window.innerWidth - 8);
+      h = Math.min(h, window.innerHeight - 8);
+      l = Math.max(EDGE, Math.min(l, window.innerWidth - w - EDGE));
+      t = Math.max(EDGE, Math.min(t, window.innerHeight - h - EDGE));
+      panelEl.style.left = Math.round(l) + 'px';
+      panelEl.style.top = Math.round(t) + 'px';
+      panelEl.style.width = Math.round(w) + 'px';
+      panelEl.style.height = Math.round(h) + 'px';
+      e.preventDefault();
+    });
+
+    function end() {
+      if (!st) return;
+      st = null;
+      const r = panelEl.getBoundingClientRect();
+      ui.size = { w: Math.round(r.width), h: Math.round(r.height) };
+      ui.pos = { left: Math.round(r.left), top: Math.round(r.top) };
+      store.set('size', ui.size);
+      store.set('pos', ui.pos);
+    }
+    panelEl.addEventListener('pointerup', end);
+    panelEl.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+
+    // 双击右下角：恢复默认大小
+    panelEl.addEventListener('dblclick', (e) => {
+      const h = e.target && e.target.closest ? e.target.closest('.rs') : null;
+      if (!h) return;
+      ui.size = null;
+      store.set('size', null);
+      panelEl.classList.remove('sized');
+      panelEl.style.width = '';
+      panelEl.style.height = '';
+      toast('已恢复默认大小');
     });
   })();
 
