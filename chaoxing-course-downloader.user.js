@@ -1880,8 +1880,9 @@
   .tab.on { color: var(--zhu); border-bottom-color: var(--zhu); }
   .tab .n { font-size: 11px; color: var(--ink-3); margin-left: 3px; font-variant-numeric: tabular-nums; }
   .upd-mask {
-    position: absolute; inset: 0; background: rgba(46, 42, 36, .45);
-    display: flex; align-items: center; justify-content: center; z-index: 50;
+    position: fixed; inset: 0; background: rgba(46, 42, 36, .45);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 2147483647; backdrop-filter: blur(4px);
   }
   .upd-card {
     position: relative; width: 340px; max-width: 92%; background: var(--paper);
