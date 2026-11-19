@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.2
+// @version      1.0.0.3
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -38,7 +38,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.2';
+  const VERSION = '1.0.0.3';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -292,7 +292,7 @@
       let meta = {};
       try { meta = JSON.parse(f.getAttribute('data') || '{}') || {}; } catch (e) { meta = {}; }
       if (meta.workid) return; // 章内作业走作业列表，不按附件处理
-      const objectid = (meta.objectid || f.getAttribute('objectid') || '').toLowerCase();
+      const objectid = (meta.objectid || meta.objectId || f.getAttribute('objectid') || '').toLowerCase();
       if (!objectid) return;
       const nm = meta.name || meta.title || '';
       const isVideo = /insertvideo/i.test(cls) || VIDEO_EXT.test(extOf(nm, meta.type));
@@ -694,7 +694,11 @@
 
       scanState.done = true;
       saveCache(c.courseid);
-      setScanLabel('扫描完成：文档 ' + docs.size + ' · 视频 ' + videos.size + ' · 题目 ' + papers.size, 1, 1);
+      let doneMsg = '扫描完成：文档 ' + docs.size + ' · 视频 ' + videos.size + ' · 题目 ' + papers.size;
+      if (c.oldCourse && !docs.size && !videos.size) {
+        doneMsg = '旧版课程未发现可下载附件 · 打开章节学习页可自动收录';
+      }
+      setScanLabel(doneMsg, 1, 1);
       render();
     } catch (e) {
       setScanLabel('扫描失败：' + cleanErr(e), 0, 0);
@@ -812,7 +816,7 @@
       const cls = String(f.className || '');
       let meta = {};
       try { meta = JSON.parse(f.getAttribute('data') || '{}') || {}; } catch (e) { meta = {}; }
-      const objectid = (meta.objectid || f.getAttribute('objectid') || '').toLowerCase();
+      const objectid = (meta.objectid || meta.objectId || f.getAttribute('objectid') || '').toLowerCase();
       if (!objectid) return;
       const name = meta.name || meta.title || objectid;
       const ext = extOf(name, meta.type);
