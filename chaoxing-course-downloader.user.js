@@ -1869,6 +1869,29 @@
   .tab { border: 0; background: transparent; color: var(--ink-2); padding: 7px 1px 6px; cursor: pointer; border-bottom: 2px solid transparent; font-size: 13px; letter-spacing: 1px; }
   .tab.on { color: var(--zhu); border-bottom-color: var(--zhu); }
   .tab .n { font-size: 11px; color: var(--ink-3); margin-left: 3px; font-variant-numeric: tabular-nums; }
+  .notice {
+    border-bottom: 1px solid var(--line-soft); background: #fbf3e0; overflow: hidden;
+  }
+  .notice-head {
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px; cursor: pointer; user-select: none;
+  }
+  .notice-head .nseal {
+    width: 18px; height: 18px; background: var(--zhu); color: #fdf6e8; border-radius: 2px;
+    display: flex; align-items: center; justify-content: center; font-family: "Songti SC", "STSong", "SimSun", serif;
+    font-size: 11px; flex: none;
+  }
+  .notice-head .ntitle { font-family: "Songti SC", "STSong", "SimSun", serif; font-size: 13px; letter-spacing: 2px; color: var(--ink); }
+  .notice-head .ndate { font-size: 11px; color: var(--ink3); }
+  .notice-head .arrow { margin-left: auto; font-size: 11px; color: var(--ink3); transition: transform .15s; }
+  .notice-head.closed .arrow { transform: rotate(-90deg); }
+  .notice-content { padding: 2px 14px 10px 34px; font-size: 12px; color: var(--ink2); line-height: 1.8; }
+  .notice-content .nt { font-family: "Songti SC", "STSong", "SimSun", serif; font-size: 13px; color: var(--zhu); letter-spacing: 1px; margin-bottom: 6px; }
+  .notice-content ul { margin: 0; padding-left: 4px; list-style: none; }
+  .notice-content li { margin-bottom: 4px; padding-left: 12px; position: relative; overflow-wrap: anywhere; word-break: break-word; }
+  .notice-content li::before { content: "·"; position: absolute; left: 0; color: var(--jin); font-weight: bold; }
+  .notice-content a { color: var(--zhu); text-decoration: underline; overflow-wrap: anywhere; }
+  .notice-content b { color: var(--ink); font-weight: 500; }
+
   .toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
   .check { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); cursor: pointer; }
   .check input { width: 13px; height: 13px; accent-color: var(--zhu); cursor: pointer; margin: 0; }
@@ -1991,6 +2014,15 @@
       <button class="chip" data-f="doc">Word</button>
       <button class="chip" data-f="xls">表格</button>
       <button class="chip" data-f="other">其他</button>
+    </div>
+    <div class="notice" id="noticeBox">
+      <div class="notice-head" id="noticeToggle">
+        <span class="nseal">告</span>
+        <span class="ntitle">公告</span>
+        <span class="ndate" id="noticeDate"></span>
+        <span class="arrow" id="noticeArrow">▾</span>
+      </div>
+      <div class="notice-content" id="notice-content" style="display:none;"></div>
     </div>
     <div class="list" id="list"></div>
     <div class="foot">
@@ -2349,6 +2381,72 @@
     $('#cancel').style.display = (queue.length || running) ? 'inline' : 'none';
   }
 
+  /* ---------- 12.2 公告栏（借鉴小雅辅助工具：远程 JSON + 缓存 + 内置兜底） ---------- */
+  const NOTICE_CFG = {
+    url: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/notice.json',
+    cacheKey: 'notice_cache',
+    fallback: {
+      title: '📢 v1.0.0.2 已发布 · 旧版课程兼容',
+      items: [
+        '旧版泛雅课程（公选课等）现已支持自动扫描',
+        '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
+        '提示：进入课程页即自动扫描，题目导出字段在「题目」页自由组合'
+      ]
+    }
+  };
+
+  function escapeHtml(t) {
+    return String(t == null ? '' : t)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function autoLink(text) {
+    const parts = [];
+    const re = /(https?:\/\/[^\s<"']+)/gi;
+    let last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      parts.push(escapeHtml(text.slice(last, m.index)));
+      parts.push('<a href="' + m[0] + '" target="_blank" rel="noopener">' + escapeHtml(m[0]) + '</a>');
+      last = m.index + m[0].length;
+    }
+    parts.push(escapeHtml(text.slice(last)));
+    return parts.join('');
+  }
+
+  function renderNotice(data) {
+    const box = $('#notice-content');
+    if (!box || !data) return;
+    const title = escapeHtml(data.title || '公告');
+    const items = (data.items || []).map((it) => '<li>' + autoLink(String(it)) + '</li>').join('');
+    box.innerHTML = '<div class="nt">' + autoLink(title) + '</div><ul>' + items + '</ul>';
+    box.style.display = sessionStorage.getItem('cxdl_notice') === 'closed' ? 'none' : 'block';
+    const head = $('#noticeToggle');
+    if (head) head.classList.toggle('closed', sessionStorage.getItem('cxdl_notice') === 'closed');
+  }
+
+  function fetchNotice() {
+    try {
+      const cached = store.get(NOTICE_CFG.cacheKey, null);
+      if (cached) { renderNotice(cached); }
+      else { renderNotice(NOTICE_CFG.fallback); try { store.set(NOTICE_CFG.cacheKey, NOTICE_CFG.fallback); } catch (e) {} }
+      httpGet(NOTICE_CFG.url).then((r) => {
+        const data = parseJson(r.text);
+        if (!data || data.__html || !data.title) return;
+        try { store.set(NOTICE_CFG.cacheKey, data); } catch (e) {}
+        renderNotice(data);
+      }).catch(() => {});
+    } catch (e) { /* 公告失败不影响主功能 */ }
+  }
+
+  $('#noticeToggle').addEventListener('click', () => {
+    const box = $('#notice-content');
+    const head = $('#noticeToggle');
+    const closed = sessionStorage.getItem('cxdl_notice') === 'closed';
+    if (closed) { sessionStorage.setItem('cxdl_notice', 'open'); box.style.display = 'block'; head.classList.remove('closed'); }
+    else { sessionStorage.setItem('cxdl_notice', 'closed'); box.style.display = 'none'; head.classList.add('closed'); }
+  });
+
   let toastTimer = 0;
   function toast(msg) {
     const el = $('#toast');
@@ -2562,6 +2660,7 @@
     scanAll().forEach((it) => ingest(it, null));
     render();
     updateFoot();
+    fetchNotice();
 
     let timer = 0;
     const schedule = () => {
