@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.1
+// @version      1.0.0.2
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与作业/考试/随堂练习题目，按目录树分组，支持单个与批量下载、题目导出
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -38,7 +38,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.1';
+  const VERSION = '1.0.0.2';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -287,10 +287,11 @@
     if (!doc || !doc.querySelectorAll) return list;
 
     // ① 章节附件（文档 / 视频）
-    doc.querySelectorAll('iframe.ans-attach-online[data], iframe.ans-attach-online[objectid]').forEach((f) => {
+    doc.querySelectorAll('iframe[data], iframe.ans-attach-online[objectid]').forEach((f) => {
       const cls = String(f.className || '');
       let meta = {};
       try { meta = JSON.parse(f.getAttribute('data') || '{}') || {}; } catch (e) { meta = {}; }
+      if (meta.workid) return; // 章内作业走作业列表，不按附件处理
       const objectid = (meta.objectid || f.getAttribute('objectid') || '').toLowerCase();
       if (!objectid) return;
       const nm = meta.name || meta.title || '';
@@ -618,6 +619,20 @@
       setScanLabel('章节列表读取失败，先读资料区…', 0, 0);
     }
 
+    // 旧版泛雅课程（公选课等）：目录页用 toOld(...)，卡片接口也是旧版
+    if (!chapters.length) {
+      try {
+        setScanLabel('检测到旧版课程，读取旧版目录…', 0, 0);
+        const ocUrl = mk('https://mooc2-ans.chaoxing.com', '/mooc2-ans/mycourse/studentcourse', {
+          courseid: c.courseid, clazzid: c.clazzid, cpi: c.cpi,
+          ut: 's', t: c.t || '', stuenc: c.stuenc || c.enc || ''
+        });
+        const ocDoc = await getDoc(ocUrl);
+        chapters = parseOldChapters(ocDoc);
+        if (chapters.length) c.oldCourse = true;
+      } catch (e) { /* 忽略 */ }
+    }
+
     try {
       // ---- 6.2 逐章课件 ----
       if (chapters.length) {
@@ -627,10 +642,15 @@
           const batch = chapters.slice(i, i + 3);
           const res = await Promise.all(batch.map(async (ch) => {
             try {
-              const u = mk(mooc1, '/mooc-ans/knowledge/cards', {
-                clazzid: c.clazzid, courseid: c.courseid, knowledgeid: ch.id,
-                num: 0, ut: 's', cpi: c.cpi, mooc2: 1
-              });
+              const u = c.oldCourse
+                ? mk('https://mooc1-1.chaoxing.com', '/knowledge/cards', {
+                    clazzid: c.clazzid, courseid: c.courseid, knowledgeid: ch.id,
+                    num: 0, ut: 's', cpi: c.cpi, mooc2: 0
+                  })
+                : mk(mooc1, '/mooc-ans/knowledge/cards', {
+                    clazzid: c.clazzid, courseid: c.courseid, knowledgeid: ch.id,
+                    num: 0, ut: 's', cpi: c.cpi, mooc2: 1
+                  });
               const d = await getDoc(u);
               return parseCards(d, ch);
             } catch (e) { return []; }
@@ -769,9 +789,26 @@
     return out;
   }
 
+  // 旧版目录：.chapter_item + toOld('courseid','knowledgeid','clazzid',0)
+  function parseOldChapters(doc) {
+    const out = [];
+    const seen = new Set();
+    doc.querySelectorAll('[onclick*="toOld("]').forEach((el) => {
+      const m = (el.getAttribute('onclick') || '').match(/toOld\(\s*'[^']*'\s*,\s*'(\d+)'\s*,\s*'[^']*'/);
+      if (!m) return;
+      const id = m[1];
+      if (seen.has(id)) return;
+      seen.add(id);
+      const name = (el.getAttribute('title') || el.textContent.replace(/\s+/g, ' ').trim() || id)
+        .replace(/已完成$/, '').trim() || id;
+      out.push({ id, name, level: 1, path: name, order: out.length });
+    });
+    return out;
+  }
+
   function parseCards(doc, ch) {
     const list = [];
-    doc.querySelectorAll('iframe.ans-attach-online[data], iframe.ans-attach-online[objectid]').forEach((f) => {
+    doc.querySelectorAll('iframe[data], iframe.ans-attach-online[objectid]').forEach((f) => {
       const cls = String(f.className || '');
       let meta = {};
       try { meta = JSON.parse(f.getAttribute('data') || '{}') || {}; } catch (e) { meta = {}; }
