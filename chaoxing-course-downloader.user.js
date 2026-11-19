@@ -1882,7 +1882,13 @@
   }
   .notice-head .ntitle { font-family: "Songti SC", "STSong", "SimSun", serif; font-size: 13px; letter-spacing: 2px; color: var(--ink); }
   .notice-head .ndate { font-size: 11px; color: var(--ink3); }
-  .notice-head .arrow { margin-left: auto; font-size: 11px; color: var(--ink3); transition: transform .15s; }
+  .notice-head .ulink {
+    margin-left: auto; font-size: 11px; color: var(--zhu); cursor: pointer;
+    border: 1px solid var(--zhu-soft); border-radius: 2px; padding: 1px 6px; background: #fbf0ec;
+    white-space: nowrap;
+  }
+  .notice-head .ulink.new { background: var(--zhu); color: #fdf6e8; border-color: var(--zhu); }
+  .notice-head .arrow { font-size: 11px; color: var(--ink3); transition: transform .15s; }
   .notice-head.closed .arrow { transform: rotate(-90deg); }
   .notice-content { padding: 2px 14px 10px 34px; font-size: 12px; color: var(--ink2); line-height: 1.8; }
   .notice-content .nt { font-family: "Songti SC", "STSong", "SimSun", serif; font-size: 13px; color: var(--zhu); letter-spacing: 1px; margin-bottom: 6px; }
@@ -2020,6 +2026,7 @@
         <span class="nseal">告</span>
         <span class="ntitle">公告</span>
         <span class="ndate" id="noticeDate"></span>
+        <span class="ulink" id="updateLink">检查更新</span>
         <span class="arrow" id="noticeArrow">▾</span>
       </div>
       <div class="notice-content" id="notice-content" style="display:none;"></div>
@@ -2438,6 +2445,65 @@
       }).catch(() => {});
     } catch (e) { /* 公告失败不影响主功能 */ }
   }
+
+  /* ---------- 12.3 检查更新（借鉴小雅：清单 JSON + 版本比较 + 24h 静默自检） ---------- */
+  function compareVersion(a, b) {
+    const pa = String(a || '0').split(/[^\d]+/).filter(Boolean).map(Number);
+    const pb = String(b || '0').split(/[^\d]+/).filter(Boolean).map(Number);
+    const len = Math.max(pa.length, pb.length, 1);
+    for (let i = 0; i < len; i++) {
+      const av = Number.isFinite(pa[i]) ? pa[i] : 0;
+      const bv = Number.isFinite(pb[i]) ? pb[i] : 0;
+      if (av !== bv) return av > bv ? 1 : -1;
+    }
+    return 0;
+  }
+
+  let updateChecking = false;
+  function setUpdateLink(state, ver) {
+    const el = $('#updateLink');
+    if (!el) return;
+    if (state === 'checking') { el.textContent = '检查中…'; el.classList.remove('new'); }
+    else if (state === 'new') { el.textContent = '新版本 ' + ver; el.classList.add('new'); }
+    else { el.textContent = '检查更新'; el.classList.remove('new'); }
+  }
+
+  function checkUpdate(manual) {
+    if (updateChecking) return;
+    updateChecking = true;
+    setUpdateLink('checking');
+    httpGet(NOTICE_CFG.url + '?t=' + Date.now()).then((r) => {
+      const data = parseJson(r.text);
+      if (!data || data.__html || !data.version) throw new Error('更新清单缺少 version');
+      try { store.set(NOTICE_CFG.cacheKey, data); } catch (e) {}
+      renderNotice(data);
+      store.set('update_last_check', Date.now());
+      const hasNew = compareVersion(data.version, VERSION) > 0;
+      if (hasNew) {
+        setUpdateLink('new', data.version);
+        const key = 'update_notified_' + data.version;
+        if (manual || store.get(key, null) !== '1') {
+          toast('发现新版本 ' + data.version + ' · 公告栏内可更新');
+          store.set(key, '1');
+        }
+      } else {
+        setUpdateLink('idle');
+        if (manual) toast('已是最新版本 ' + VERSION);
+      }
+    }).catch((e) => {
+      setUpdateLink('idle');
+      if (manual) toast('检查失败：' + cleanErr(e));
+    }).finally(() => { updateChecking = false; });
+  }
+
+  $('#updateLink').addEventListener('click', (e) => {
+    e.stopPropagation();
+    checkUpdate(true);
+  });
+
+  // 每 24 小时静默自检一次
+  const lastCheck = Number(store.get('update_last_check', 0)) || 0;
+  if (Date.now() - lastCheck > 24 * 3600 * 1000) setTimeout(() => checkUpdate(false), 3000);
 
   $('#noticeToggle').addEventListener('click', () => {
     const box = $('#notice-content');
