@@ -18,5 +18,5 @@
     "优化：检查更新改读发布页脚本头的 @version，不再依赖 notice.json 的版本号"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
-  "projectURL": "https://gitee.com/fieldlu/chaoxing-course-helper"
+  "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"
 }
