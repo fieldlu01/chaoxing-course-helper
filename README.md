@@ -3,7 +3,7 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.8-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.9-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
@@ -130,6 +130,12 @@
 
 
 ## 更新记录
+
+### 1.0.0.9（2026-11-24）
+
+- **章节课件/视频归位到章节**：章节任务点里的课件（如「汽车构造01讲总论-2025.pptx」）常常在资料区也有一份，两条路径的 `sectionKey` 一条是 `ch:<knowledgeid>`、一条是 `dir:<dataId>`，旧逻辑是「后扫到的覆盖先扫到的」，资料区通常在后，于是章节归属被冲掉——章节 1 总论看起来是空的，其实文件躲进了资料 / 课件。现在 `ingest()` 合并时章节归属优先（不管先后顺序），资料区路径记到 `alsoAt`，行内提示「同见 资料 / 课件」，两边都能看到但只有一条。
+- **缓存里存成 null 的旧值不再让面板空白**：`store.get()` 读到 `null`/`undefined` 一律回退默认值。
+- 实测章节 1 总论：课件 1 个（汽车构造01讲总论-2025.pptx，8.0 MB，objectid `833ddfd40069e262fea170857372bc7c`）+ 视频 5 个全部归到 `ch:1221971179`；该课件预览页回报直链 `https://d0.cldisk.com/download/833ddfd40069e262fea170857372bc7c`，长度 8402722 与列表一致。
 
 ### 1.0.0.8（2026-11-24）
 

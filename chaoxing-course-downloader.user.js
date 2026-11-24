@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.8
+// @version      1.0.0.9
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.8';
+  const VERSION = '1.0.0.9';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -552,7 +552,12 @@
   const store = {
     get(k, dflt) {
       try { if (typeof GM_getValue === 'function') return GM_getValue(k, dflt); } catch (e) { /* 回退 */ }
-      try { const v = localStorage.getItem('cxdl.' + k); return v == null ? dflt : JSON.parse(v); } catch (e) { return dflt; }
+      try {
+        const v = localStorage.getItem('cxdl.' + k);
+        if (v == null) return dflt;
+        const x = JSON.parse(v);
+        return x == null ? dflt : x; // 存成 null 的旧值一律当没有
+      } catch (e) { return dflt; }
     },
     set(k, v) {
       try { if (typeof GM_setValue === 'function') { GM_setValue(k, v); return; } } catch (e) { /* 回退 */ }
@@ -1650,10 +1655,20 @@
       if (raw.dataId && !existing.dataId) existing.dataId = raw.dataId;
       // 扫描得到的目录信息优先于页面即时抓到的（后者没有路径）
       if (raw.sectionKey && raw.source !== 'dom') {
-        existing.sectionKey = raw.sectionKey;
-        existing.chapter = raw.chapter || existing.chapter;
-        existing.order = raw.order;
-        if (raw.seq != null) existing.seq = raw.seq;
+        const oldSk = String(existing.sectionKey || '');
+        const newSk = String(raw.sectionKey || '');
+        const isCh = (s) => /^ch:/.test(s);
+        if (isCh(oldSk) && !isCh(newSk)) {
+          // 同一份文件既挂了章节任务点、又放在资料区：保留章节归属（学习页视角），
+          // 资料区路径记到 alsoAt，行内提示「同见 资料 / 课件」，两边都看得到，但只有一条。
+          if (raw.chapter) existing.alsoAt = raw.chapter;
+        } else {
+          if (isCh(newSk) && oldSk && !isCh(oldSk) && existing.chapter) existing.alsoAt = existing.chapter;
+          existing.sectionKey = newSk;
+          existing.chapter = raw.chapter || existing.chapter;
+          existing.order = raw.order;
+          if (raw.seq != null) existing.seq = raw.seq;
+        }
       }
       if (canon) aliasMap.set(canon, key);
       if (nk) nameMap.set(nk, key);
@@ -3120,6 +3135,14 @@
       sttEl.className = 'stt ' + cls;
       sub.appendChild(sizeEl);
       if (durEl.textContent) sub.appendChild(durEl);
+      // 同一份文件既在章节又在资料区时，主归属放章节，这里提示另一处路径
+      if (ui.tab !== 'papers' && item.alsoAt) {
+        const alsoEl = document.createElement('span');
+        alsoEl.className = 'pt';
+        alsoEl.textContent = '同见 ' + item.alsoAt;
+        alsoEl.title = '同一份文件也在 ' + item.alsoAt;
+        sub.appendChild(alsoEl);
+      }
       // 章节/目录名已在树状标题里，行内不再重复
       sub.appendChild(sttEl);
       meta.appendChild(nameEl);
@@ -3223,8 +3246,10 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.8 已发布 · 随堂练习去重 & 换章自动补收',
+      title: '📢 v1.0.0.9 已发布 · 章节课件/视频归位到章节',
       items: [
+        '修复：章节任务点里的课件、视频如果在资料区也有同一份，之前会被后扫的资料区覆盖路径，于是「章节 1 总论」这类分组看上去是空的（其实文件在资料 / 课件里）。现在同一份文件保留章节归属，行内标「同见 资料 / 课件」，两边都看得到、但只有一条',
+        '修复：缓存里存成 null 的旧值会让读取拿到 null（面板偶发空白），现在一律当没有、回退默认值',
         '修复：同一场随堂练习在「题目」里出现两行（一行「3 11-23」，一行「3 11-23 16:29」）——活动列表接口与页内 DOM 各报一次、旧缓存里还留着按答题页 URL 当 key 的旧条目；现在统一按 activeId 归一，旧缓存载入时也会自动并成一条',
         '新增：在章节学习页右侧目录里换章时自动补收当前章节的视频/文档/章节测验，不用再手动点「重读」；补到内容时页脚提示「已从当前页面补到 N 项」',
         '说明：章节学习页（mooc1 .../mycourse/studentstudy?chapterId=…）缓存新鲜时面板显示「已载入缓存」，这是正常的——换章、点「重读」或「扫描」都会读到当前页面',
