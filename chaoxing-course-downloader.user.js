@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.6
+// @version      1.0.0.7
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.6';
+  const VERSION = '1.0.0.7';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -543,6 +543,12 @@
 
   const docs = new Map();      // key -> doc item
   const videos = new Map();    // key -> video item
+  // 同一份文件常被多条路径发现（资料区 HTML 同时输出桌面/手机两套标记、章节卡片、资源目录），
+  // 这里按 objectid / dataId 归一，再退回「目录 + 文件名 + 大小」作为兜底指纹
+  const docAlias = new Map();     // canon(objectid/dataId) -> docs 里真正使用的 key
+  const videoAlias = new Map();
+  const docNameAlias = new Map(); // 目录键|文件名|大小 -> key
+  const videoNameAlias = new Map();
   const papers = new Map();    // key -> paper item（作业/考试）
   const statusMap = new Map(); // key -> { state, pct, msg }
   const owners = new Map();
@@ -1119,10 +1125,27 @@
     if (!docs.size && !videos.size && !papers.size) return; // 空结果绝不写缓存
     try {
       const old = store.get(cacheKey(cid), null) || {};
+      // 旧缓存里可能存着同一个 objectid 的两个不同 key（资料区桌面/手机两套标记各算一次），
+      // 合并时按 objectid → dataId → key 的优先级再归一一次，避免旧脏数据一直留在缓存里。
+      const canonOf = (x) => {
+        if (!x) return '';
+        if (x.objectid) return 'o:' + String(x.objectid).toLowerCase();
+        if (x.dataId) return 'd:' + String(x.dataId);
+        return 'k:' + String(x.key || '');
+      };
       const merge = (a, b) => {
         const m = new Map();
-        (a || []).forEach((x) => { if (x && x.key) m.set(x.key, x); });
-        (b || []).forEach((x) => { if (x && x.key) m.set(x.key, x); });
+        const seen = new Map();
+        const put = (x) => {
+          if (!x || !x.key) return;
+          const cn = canonOf(x);
+          const prev = seen.get(cn);
+          if (prev) { m.delete(prev); }
+          seen.set(cn, x.key);
+          m.set(x.key, x);
+        };
+        (a || []).forEach(put);
+        (b || []).forEach(put);
         return Array.from(m.values());
       };
       // 合并写：某个页面只能看到部分资源时，不覆盖已有缓存
@@ -1283,6 +1306,8 @@
   // 资料区解析：同时返回文件与子文件夹
   function parseDatalistAll(doc) {
     const items = [], folders = [];
+    // 资料区页面会把每个条目输出两遍（桌面表格 + 手机卡片栅格），必须就地按 dataId 去重
+    const seenRow = new Set();
     doc.querySelectorAll('[onclick*="toOpen("]').forEach((el) => {
       const code = el.getAttribute('onclick');
       const m = code.match(/toOpen\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'?(\d+)'?\s*,\s*'([^']*)'\s*,\s*'([^']*)'/);
@@ -1290,6 +1315,9 @@
       const name = decodeName(m[1]);
       const type = m[2].toLowerCase();
       const dataId = m[3];
+      const rowSig = type + '|' + dataId + '|' + (m[5] || '') + '|' + name;
+      if (seenRow.has(rowSig)) return;
+      seenRow.add(rowSig);
       if (type === 'afolder') { folders.push({ name, dataId }); return; }
       // 图书 / 期刊只要有 objectid 也能走预览页中继下载，其余非文件类型跳过
       const objectid = (m[5] || '').toLowerCase();
@@ -1568,17 +1596,32 @@
     }
     const isVideo = raw.kind === 'video' || raw.group === 'video';
     const bucket = isVideo ? videos : docs;
+    const aliasMap = isVideo ? videoAlias : docAlias;
+    const nameMap = isVideo ? videoNameAlias : docNameAlias;
     const name = String(raw.name || '').trim();
     if (!name) return;
 
+    // 归一化指纹：同一个 objectid / dataId 一定指向同一份文件；
+    // 资料区页面会把同一条目输出两遍（桌面表格 + 手机卡片），无 id 时用目录+文件名+大小兜底
+    const canon = raw.objectid ? 'o:' + String(raw.objectid).toLowerCase()
+      : (raw.dataId ? 'd:' + String(raw.dataId) : '');
+    const normName = name.toLowerCase().replace(/[\s\u3000]+/g, ' ').trim();
+    const nk = raw.sectionKey ? (raw.sectionKey + '|' + normName + '|' + (Number(raw.size) || 0)) : '';
+    let key = raw.key;
+    if (canon && aliasMap.has(canon)) key = aliasMap.get(canon);
+    if (key === raw.key && nk && nameMap.has(nk)) {
+      const cand = nameMap.get(nk);
+      if (cand !== raw.key && bucket.has(cand)) key = cand;
+    }
+
     if (source) {
-      owners.set(raw.key, source);
+      owners.set(key, source);
       if (frameUrl) {
-        try { ownerMeta.set(raw.key, { origin: new URL(frameUrl).origin, url: frameUrl }); } catch (e) { /* 忽略 */ }
+        try { ownerMeta.set(key, { origin: new URL(frameUrl).origin, url: frameUrl }); } catch (e) { /* 忽略 */ }
       }
     }
 
-    const existing = bucket.get(raw.key);
+    const existing = bucket.get(key);
     if (existing) {
       if (name && name !== raw.objectid && (!existing.name || existing.name === existing.objectid)) existing.name = name;
       if (raw.size && !existing.size) existing.size = Number(raw.size);
@@ -1591,10 +1634,12 @@
         existing.order = raw.order;
         if (raw.seq != null) existing.seq = raw.seq;
       }
+      if (canon) aliasMap.set(canon, key);
+      if (nk) nameMap.set(nk, key);
       return;
     }
-    bucket.set(raw.key, {
-      key: raw.key,
+    bucket.set(key, {
+      key,
       name: name || raw.objectid,
       ext: raw.ext || extOf(name),
       group: raw.group || (isVideo ? 'video' : groupOf(raw.ext || extOf(name))),
@@ -1610,7 +1655,9 @@
       seq: raw.seq != null ? raw.seq : seqCounter++,
       source: raw.source || 'dom'
     });
-    if (!statusMap.has(raw.key)) statusMap.set(raw.key, { state: 'idle', pct: 0, msg: '' });
+    if (canon) aliasMap.set(canon, key);
+    if (nk) nameMap.set(nk, key);
+    if (!statusMap.has(key)) statusMap.set(key, { state: 'idle', pct: 0, msg: '' });
   }
 
   function ingestPaper(p) {
@@ -3137,8 +3184,11 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.6 已发布 · 资料区补全',
+      title: '📢 v1.0.0.7 已发布 · 去重修复',
       items: [
+        '修复：资料区每个文件在列表里出现两次——超星的资料页会同时输出「桌面表格」和「手机卡片」两套标记，同一份文件被算了两次；现在解析层按 objectid / dataId / 所在目录＋文件名＋大小 三重归一，重复项只留一条',
+        '修复：旧缓存里的重复条目也会被清掉（缓存合并时同样做归一），更新后不用清缓存',
+        '修复：同一份视频既在章节又在资料区时只保留一条，不再在「视频」里数两遍',
         '资料区文件名里的 %2B/加号会还原成空格，名字不再出现「空气滤清器有什么用%2B」这类乱码',
         '资料区新增支持 mpg / mpeg / m2ts / ts / rmvb / rm / 3gp / asf / f4v / ogv / webm / flac / aac 等格式，Ford发动机.mpg 这类不再漏',
         '资料区的图书、期刊条目在有 objectid 时会一并收录（原来被类型白名单直接丢掉）',
@@ -3157,7 +3207,7 @@
         '筛选无结果、清理记录、取消排队都有明确反馈',
         'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
         '新增：面板八向可拉伸，右下拉对角标调大小，尺寸与位置自动记忆，双击角标恢复默认',
-        '新增：页脚常驻当前版本号（v1.0.0.6），点一下就能查更新',
+        '新增：页脚常驻当前版本号（v1.0.0.7），点一下就能查更新',
         '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
       ]
     }

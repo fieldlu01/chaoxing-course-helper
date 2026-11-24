@@ -1,21 +1,22 @@
 {
-  "title": "📢 v1.0.0.6 已发布 · 资料区补全",
+  "title": "📢 v1.0.0.7 已发布 · 重复项修复",
   "items": [
-    "更新修复了大量课程适配",
+    "修掉「每个文件都出现两次」：超星资料页会把同一份文件同时输出成桌面表格和手机卡片两套标记，现在解析层按 objectid / dataId / 目录＋文件名＋大小 三重归一，重复项只留一条",
+    "旧缓存里的重复条目也会自动清掉：更新后直接点「扫描」即可，不用手动清缓存",
+    "同一份视频既在章节又在资料区时只保留一条，不再重复计数",
+    "实测《汽车构造》courseid=266147472：课件目录 40 条 → 26 条（25 个 PPT + 绪论 PDF），参考教材 16 → 14，列表里再无同名双份",
     "🎓 安装 / 更新: https://scriptcat.org/scripts/code/9152/超星学习通课程资源助手.user.js",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
-  "version": "1.0.0.6",
+  "version": "1.0.0.7",
   "notes": [
-    "新增 scanDataArea()：遍历课程「资料」区的 stu-datalist 目录树（afolder 递归），条目含 objectid 全部收录",
-    "资料区首层读空时自动换鉴权组合再试（stuenc / enc / 裸参），避免个别课程读空",
-    "资料链接补齐 stuenc / enc 参数；文件名统一 decodeName() 解码（+ 号与 %XX）",
-    "VIDEO_EXT 扩展到 mp4/flv/avi/mov/wmv/mkv/m4v/mpg/mpeg/m2ts/ts/rmvb/rm/3gp/asf/f4v/ogv/webm 与常见音频格式",
-    "图书/期刊类型即使命中跳过表，只要有 objectid 也收录",
-    "新增 scanActivities()：/v2/apis/active/student/activelist 取 activeType==42 的随堂练习，按 status/endTime 标「已结束 / 进行中」；接口失败退回老式 stuActiveList DOM",
-    "resolveDoc() 改为竞速：resolveByHtml 先跑，worker 只等 3 秒，直链弹窗从约 40 秒降到几秒",
-    "章节测验导出仍走 /mooc-ans/api/work（ktoken + enc + courseid 缺一 403）",
-    "实测《汽车构造》courseid=266147472：文档 73 · 视频 217 · 题目 20（含随堂练习 19）"
+    "根因：stu-datalist 的 HTML 把每个条目原样输出两遍（桌面表格 + 手机卡片栅格），两份的 name/type/dataId/objectid 完全一致；旧版按 key 去重，但两份落在 dataId 与 objectid 两类不同 key 上，于是都进了列表",
+    "ingest() 新增归一化表 docAlias / videoAlias（objectid → dataId → key）与 docNameAlias / videoNameAlias（目录键|文件名|大小 → key），同一份资源只保留一个 key",
+    "parseDatalistAll() 增加行签名去重 seenRow（type|dataId|objectid|name），解析阶段就挡掉完全重复的行",
+    "saveCache() 的合并写也按 objectid/dataId/key 归一，旧缓存里的重复条目在下次扫描时被替换掉",
+    "hydrateCache() 走同一个 ingest()，所以更新后载入旧缓存也不会显示双份",
+    "实测：课件目录 52 个 toOpen 匹配 = 26 个真实文件（各两份）；修复后 09.2 课件 40 行 → 26 行，绪论 2 行 → 1 行",
+    "实测：文档 59 · 视频 186 · 题目 20，列表内同名重复组 0 组（修复前 13 组）"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"

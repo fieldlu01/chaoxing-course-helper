@@ -3,7 +3,7 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.6-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.7-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
@@ -130,6 +130,13 @@
 
 
 ## 更新记录
+
+### 1.0.0.7（2026-11-24）
+
+- **重复项修复（重要）**：超星「资料」页的 `stu-datalist` 会把同一份文件原样输出两遍（桌面表格 + 手机卡片栅格），两份的 `name` / `type` / `dataId` / `objectid` 完全一致。旧版按 key 去重，但两份分别落在 `data:` 与 `obj:` 两类 key 上，于是同一个 PPT 在列表里出现两次。现在解析层按 **objectid → dataId → 目录键＋文件名＋大小** 三重归一，同一份资源只留一个 key。
+- **缓存同时清理**：`saveCache()` 的合并写与 `hydrateCache()` 都走同一套归一逻辑，更新后载入旧缓存也不会再显示双份，无需手动清缓存。
+- **章节与资料区不重复计数**：同一份视频既挂在章节又在资料区时只保留一条。
+- 实测《汽车构造》`courseid=266147472`：课件目录 40 行 → 26 行（25 个 PPT + 绪论 PDF），参考教材 16 → 14，列表内同名重复组 13 组 → **0 组**；文档 59 · 视频 186 · 题目 20。
 
 ### 1.0.0.6（2026-11-24）
 
