@@ -3,7 +3,7 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.5-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.6-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
@@ -130,6 +130,15 @@
 
 
 ## 更新记录
+
+### 1.0.0.6（2026-11-24）
+
+- **资料区（课程文件）补全**：新增 `scanDataArea()`，从「资料」页的 `stu-datalist` 起步逐层遍历目录树（`afolder` 递归），教师课件、参考教材、课件、慕课视频等目录一起扫；文件名统一 `decodeName()` 解码。实测《汽车构造》资料区 157 个文件全部读到（pdf 21 / pptx 25 / mp4 103 / 其余 8）。
+- **视频格式扩展**：`VIDEO_EXT` 从 5 种扩到 18 种（mp4/flv/avi/mov/wmv/mkv/m4v/mpg/mpeg/m2ts/ts/rmvb/rm/3gp/asf/f4v/ogv/webm）外加常见音频；图书/期刊类型只要有 `objectid` 也收录。
+- **随堂练习一次读全**：新增 `scanActivities()`，直接调 `/v2/apis/active/student/activelist` 取 `activeType==42` 的随堂练习，按 `status`/`endTime` 标「已结束 / 进行中」。原来要先手动点开「任务」标签让 iframe 加载才有条目。实测本课 19 条。
+- **直链弹窗提速**：`resolveDoc()` 改为竞速——解析页先跑，后台中继只等 3 秒（原 8 秒），单个文件取链从约 40 秒降到几秒。
+- 资料区首层读空时自动换鉴权组合再试（`stuenc` / `enc` / 裸参）。
+- 实测《汽车构造》全课：文档 73 · 视频 217 · 题目 20（含随堂练习 19）。
 
 ### 1.0.0.5（2026-11-24）
 

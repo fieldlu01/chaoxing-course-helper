@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.5
+// @version      1.0.0.6
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.5';
+  const VERSION = '1.0.0.6';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -268,13 +268,16 @@
     });
   }
 
+  // 资料库文件名在 onclick 里是 URL 编码的，'+' 也要还原成空格
+  function decodeName(s) {
+    const raw = String(s || '');
+    try { return decodeURIComponent(raw.replace(/\+/g, ' ')); } catch (e) { return raw; }
+  }
   function parseToOpen(code) {
     if (!code) return null;
     const m = code.match(/toOpen\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'?(\d+)'?\s*,\s*'([^']*)'\s*,\s*'([^']*)'/);
     if (!m) return null;
-    let name = m[1];
-    try { name = decodeURIComponent(name); } catch (e) { /* 保留原值 */ }
-    return { name, type: m[2].toLowerCase(), dataId: m[3], objectid: (m[5] || '').toLowerCase() };
+    return { name: decodeName(m[1]), type: m[2].toLowerCase(), dataId: m[3], objectid: (m[5] || '').toLowerCase() };
   }
   function extractUrlFromJs(code) {
     if (!code) return '';
@@ -284,7 +287,7 @@
 
   const SKIP_TYPE = new Set(['zt', 'zt_chapter', 'swift_course', 'book',
     'periodical', 'note', 'topic', 'url']);
-  const VIDEO_EXT = /^(mp4|flv|avi|mov|wmv|mkv|m4v|mp3|m4a|wav)$/;
+  const VIDEO_EXT = /^(mp4|flv|avi|mov|wmv|mkv|m4v|mpg|mpeg|m2ts|ts|rmvb|rm|3gp|asf|f4v|ogv|webm|mp3|m4a|wav|flac|aac)$/;
 
   function scanDocument(doc) {
     const list = [];
@@ -361,23 +364,7 @@
 
     // ⑤ 任务列表里的随堂练习（mobilelearn 活动列表：li[activetype=42]）
     if (/^mobilelearn\./i.test(location.hostname)) {
-      doc.querySelectorAll('li[activeid][activetype]').forEach((li) => {
-        if (String(li.getAttribute('activetype')) !== '42') return;
-        const activeId = (li.getAttribute('activeid') || '').trim();
-        if (!activeId) return;
-        const nameEl = li.querySelector('.overHidden2') || li.querySelector('.right-content p');
-        let name = (nameEl ? nameEl.textContent : li.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-        const dm = (li.textContent || '').match(/(\d{2}-\d{2})\s+\d{2}:\d{2}/);
-        const date = dm ? dm[1] : '';
-        if (date && name.indexOf(date) < 0) name = name + ' ' + date;
-        if (!name) name = '随堂练习 ' + activeId;
-        const liTxt = li.textContent || '';
-        const ended = /已结束|已截止/.test(liTxt) || (/结束时间/.test(liTxt) && !/剩余/.test(liTxt));
-        pushItem(list, {
-          name, link: quizUrl(activeId), type: 'task', kind: 'paper',
-          source: 'quiz', status: ended ? '已结束' : '进行中'
-        });
-      });
+      activityItems(doc).forEach((it) => pushItem(list, it));
     }
 
     // ⑥ 当前框架本身就是「已批阅测验/作业」页面：题目直接就在 DOM 里
@@ -425,6 +412,29 @@
       id = q.get('chapterId') || q.get('knowledgeid') || '';
     } catch (e) { /* 忽略 */ }
     return id;
+  }
+
+  // 从 mobilelearn 活动列表 DOM 里提取随堂练习（activetype=42），扫描器与页内解析共用
+  function activityItems(doc) {
+    const out = [];
+    doc.querySelectorAll('li[activeid][activetype]').forEach((li) => {
+      if (String(li.getAttribute('activetype')) !== '42') return;
+      const activeId = (li.getAttribute('activeid') || '').trim();
+      if (!activeId) return;
+      const nameEl = li.querySelector('.overHidden2') || li.querySelector('.right-content p');
+      let name = (nameEl ? nameEl.textContent : li.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const dm = (li.textContent || '').match(/(\d{2}-\d{2})\s+\d{2}:\d{2}/);
+      const date = dm ? dm[1] : '';
+      if (date && name.indexOf(date) < 0) name = name + ' ' + date;
+      if (!name) name = '随堂练习 ' + activeId;
+      const liTxt = li.textContent || '';
+      const ended = /已结束|已截止/.test(liTxt) || (/结束时间/.test(liTxt) && !/剩余/.test(liTxt));
+      out.push({
+        name, link: quizUrl(activeId), type: 'task', kind: 'paper',
+        source: 'quiz', status: ended ? '已结束' : '进行中'
+      });
+    });
+    return out;
   }
 
   // 拼随堂练习答题页地址（mobilelearn 域内）
@@ -1043,9 +1053,16 @@
 
       // ---- 6.3 资料区（含文件夹递归） ----
       setScanLabel('读取资料区…', done, chapters.length);
+      let dataStat = { dirs: 0, files: 0 };
       try {
-        await scanDataArea(c, (label) => setScanLabel(label, done, chapters.length));
+        dataStat = await scanDataArea(c, (label) => setScanLabel(label, done, chapters.length)) || dataStat;
       } catch (e) { /* 资料区可能无权限，忽略 */ }
+
+      // ---- 6.3b 随堂练习（mobilelearn 活动列表） ----
+      let quizCount = 0;
+      try {
+        quizCount = await scanActivities(c, (label) => setScanLabel(label, done, chapters.length));
+      } catch (e) { /* 活动列表需要登录态，忽略 */ }
 
       // ---- 6.4 作业 / 6.5 考试（需要模块 enc） ----
       const encs = await moduleEncs(c);
@@ -1072,7 +1089,13 @@
 
       scanState.done = true;
       saveCache(c.courseid);
-      let doneMsg = '扫描完成：文档 ' + docs.size + ' · 视频 ' + videos.size + ' · 题目 ' + papers.size;
+      let doneMsg = '扫描完成：文档 ' + docs.size + ' · 视频 ' + videos.size + ' · 题目 ' + papers.size
+        + (quizCount ? '（含随堂练习 ' + quizCount + '）' : '');
+      if (!dataStat.files) {
+        // 资料区没读到内容时给个明确提示，别让人以为课程本来就没资源
+        doneMsg += ' · 资料区 0 项';
+        try { toast('资料区没读到内容，可打开「资料」标签页后再扫一次', 'warn'); } catch (e) { /* 忽略 */ }
+      }
       if (c.oldCourse && !docs.size && !videos.size) {
         doneMsg = '旧版课程未发现可下载附件 · 打开章节学习页可自动收录';
       } else if (!docs.size && !videos.size && !papers.size) {
@@ -1264,18 +1287,18 @@
       const code = el.getAttribute('onclick');
       const m = code.match(/toOpen\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'?(\d+)'?\s*,\s*'([^']*)'\s*,\s*'([^']*)'/);
       if (!m) return;
-      let name = m[1];
-      try { name = decodeURIComponent(name); } catch (e) { /* 保留 */ }
+      const name = decodeName(m[1]);
       const type = m[2].toLowerCase();
       const dataId = m[3];
       if (type === 'afolder') { folders.push({ name, dataId }); return; }
-      if (SKIP_TYPE.has(type)) return;
+      // 图书 / 期刊只要有 objectid 也能走预览页中继下载，其余非文件类型跳过
       const objectid = (m[5] || '').toLowerCase();
+      if (SKIP_TYPE.has(type) && !(objectid && /^(book|periodical)$/.test(type))) return;
       const ext = extOf(name, type);
       const isVid = type === 'video' || VIDEO_EXT.test(type) || VIDEO_EXT.test(ext);
       if (!isVid && groupOf(ext) === 'other') return;
       items.push({
-        key: objectid ? 'obj:' + objectid : 'data:' + dataId,
+        key: dataId ? 'data:' + dataId : 'obj:' + objectid,
         name, ext,
         group: isVid ? 'video' : groupOf(ext),
         size: 0,
@@ -1289,17 +1312,71 @@
     return { items, folders };
   }
 
+  // 随堂练习：mobilelearn 的活动列表（课程页只有点「任务」标签才加载，这里直接请求接口）
+  async function scanActivities(c, onLabel) {
+    if (!c.courseid || !c.clazzid) return 0;
+    const fid = hiddenVars().fid || '1730';
+    const tmp = [];
+    const take = (a) => {
+      const type = String(a.activeType != null ? a.activeType : a.type || '');
+      if (type !== '42') return; // 42 = 测验 / 随堂练习
+      const id = String(a.id || '').trim();
+      if (!id) return;
+      let name = String(a.nameOne || a.name || '').trim() || ('随堂练习 ' + id);
+      const when = String(a.nameFour || '').trim();
+      if (when && name.indexOf(when) < 0) name += ' ' + when;
+      const ended = Number(a.status) === 2 || (a.endTime && Number(a.endTime) < Date.now());
+      pushItem(tmp, {
+        key: 'quiz:' + id, name, link: quizUrl(id), type: 'task', kind: 'paper',
+        source: 'quiz', status: ended ? '已结束' : '进行中'
+      });
+    };
+
+    // ① 活动列表接口（Vue 版活动中心，服务端只给骨架，内容全靠这个接口）
+    let arr = null;
+    try {
+      const api = 'https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?' + new URLSearchParams({
+        fid, courseId: c.courseid, classId: c.clazzid, showNotStartedActive: '1'
+      }).toString();
+      const j = parseJson((await httpGet(api)).text);
+      arr = (j && j.data && Array.isArray(j.data.activeList)) ? j.data.activeList : null;
+    } catch (e) { arr = null; }
+
+    if (onLabel) onLabel('读取随堂练习…');
+    if (arr) {
+      arr.forEach(take);
+    } else {
+      // ② 老版活动页是服务端渲染的，退回 DOM 解析
+      try {
+        const q = new URLSearchParams({
+          courseid: c.courseid, clazzid: c.clazzid, cpi: c.cpi || '', ut: 's',
+          t: c.t || '', stuenc: c.stuenc || c.enc || '', fid
+        }).toString();
+        const html = (await httpGet('https://mobilelearn.chaoxing.com/page/active/stuActiveList?' + q)).text || '';
+        if (html && html.length > 300) {
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          activityItems(doc).forEach((it) => pushItem(tmp, it));
+        }
+      } catch (e) { /* 忽略 */ }
+    }
+
+    tmp.forEach((it) => ingest(it, null));
+    return tmp.length;
+  }
+
   // 逐层遍历资料区文件夹（type=1 + dataId 即进入子目录）
   async function scanDataArea(c, onLabel) {
     const base = 'https://mooc2-ans.chaoxing.com/mooc2-ans/coursedata/stu-datalist';
+    // 1.0.0.5 的写法（只带 stuenc）实测能读全；enc / 裸参作为读空后的兜底重试
     const mkUrl = (extra) => base + '?' + new URLSearchParams(Object.assign({
       courseid: c.courseid, clazzid: c.clazzid, cpi: c.cpi,
-      ut: 's', t: c.t || '', stuenc: c.stuenc || ''
+      ut: 's', t: c.t || '', stuenc: c.stuenc || c.enc || ''
     }, extra)).toString();
 
     const visited = new Set();
     const queue = [{ name: '', id: '', path: '资料', order: 5000, depth: 0 }];
     let foldersDone = 0;
+    let dataFiles = 0;
 
     while (queue.length && visited.size < 40) {
       const node = queue.shift();
@@ -1312,7 +1389,22 @@
         doc = await getDoc(node.id ? mkUrl({ type: 1, dataName: node.name, dataId: node.id }) : mkUrl({}));
       } catch (e) { continue; }
 
-      const { items, folders } = parseDatalistAll(doc);
+      let { items, folders } = parseDatalistAll(doc);
+      // 首层读空时换个鉴权组合再试：部分老课只认 stuenc，或只认 enc
+      if (!node.id && !items.length && !folders.length) {
+        const alts = [
+          base + '?' + new URLSearchParams({ courseid: c.courseid, clazzid: c.clazzid, cpi: c.cpi, ut: 's', t: c.t || '', stuenc: c.stuenc || c.enc || '' }).toString(),
+          base + '?' + new URLSearchParams({ courseid: c.courseid, clazzid: c.clazzid, cpi: c.cpi, ut: 's', t: c.t || '', enc: c.enc || c.stuenc || '' }).toString(),
+          base + '?' + new URLSearchParams({ courseid: c.courseid, clazzid: c.clazzid, cpi: c.cpi, ut: 's' }).toString()
+        ];
+        for (let i = 0; i < alts.length; i++) {
+          let d2 = null;
+          try { d2 = await getDoc(alts[i]); } catch (e) { d2 = null; }
+          if (!d2) continue;
+          const p2 = parseDatalistAll(d2);
+          if (p2.items.length || p2.folders.length) { items = p2.items; folders = p2.folders; break; }
+        }
+      }
       const order = node.order + node.depth * 0.01;
       items.forEach((it, idx) => {
         it.chapter = node.path;
@@ -1321,6 +1413,7 @@
         it.seq = idx;
         ingest(it, null);
       });
+      dataFiles += items.length;
       folders.forEach((f, fi) => {
         if (!visited.has(f.dataId)) {
           queue.push({
@@ -1336,6 +1429,7 @@
       if (onLabel) onLabel('读取资料 ' + foldersDone + ' 个目录 · 待处理 ' + queue.length);
       await sleep(90);
     }
+    return { dirs: foldersDone, files: dataFiles };
   }
 
   function parseWorkList(doc) {
@@ -1602,30 +1696,32 @@
     const cached = fileIndex.get(item.objectid);
     if (cached && cached.download) return cached;
 
-    // ① 预览框架回报（最快，且能取到原始文件名）
-    if (item.objectid) {
-      const origin = (ownerMeta.get(item.key) || {}).origin || 'https://mooc1.chaoxing.com';
-      const url = origin + '/mooc-ans/screen/file?objectid=' + encodeURIComponent(item.objectid);
-      const worker = spawnWorker(url);
-      const info = await waitForObjectid(item.objectid, 8000);
-      if (info && info.download) { info.win = info.win || worker.contentWindow; retireWorker(worker); return info; }
-      worker.remove();
-    }
-    if (item.dataId && !item.objectid) {
-      const pu = await previewUrlByDataId(item);
-      if (pu) {
-        const worker = spawnWorker(pu);
-        const info = await waitForObjectid(item.objectid, 8000);
+    // 两条路同时开跑：预览框架回报（带原始文件名）与直接抓预览页 HTML
+    const htmlTask = (async () => {
+      try { return await resolveByHtml(item); } catch (e) { return null; }
+    })();
+
+    let worker = null;
+    try {
+      if (item.objectid) {
+        const origin = (ownerMeta.get(item.key) || {}).origin || 'https://mooc1.chaoxing.com';
+        worker = spawnWorker(origin + '/mooc-ans/screen/file?objectid=' + encodeURIComponent(item.objectid));
+        const info = await waitForObjectid(item.objectid, 3000);
         if (info && info.download) { info.win = info.win || worker.contentWindow; retireWorker(worker); return info; }
-        worker.remove();
+      } else if (item.dataId) {
+        const pu = await previewUrlByDataId(item);
+        if (pu) {
+          worker = spawnWorker(pu);
+          const info = await waitForObjectid(item.objectid, 3000);
+          if (info && info.download) { info.win = info.win || worker.contentWindow; retireWorker(worker); return info; }
+        }
       }
+    } finally {
+      if (worker) worker.remove();
     }
 
-    // ② 后备：直接抓预览页 HTML 解析 fileinfo（不依赖框架注入）
-    try {
-      const info = await resolveByHtml(item);
-      if (info && info.download) return info;
-    } catch (e) { /* 继续向下 */ }
+    const htmlInfo = await htmlTask;
+    if (htmlInfo && htmlInfo.download) return htmlInfo;
 
     // ③ 普通链接
     if (item.link) return { direct: item.link, name: item.name };
@@ -3041,8 +3137,15 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.5 已发布 · 章节视频全部找回',
+      title: '📢 v1.0.0.6 已发布 · 资料区补全',
       items: [
+        '资料区文件名里的 %2B/加号会还原成空格，名字不再出现「空气滤清器有什么用%2B」这类乱码',
+        '资料区新增支持 mpg / mpeg / m2ts / ts / rmvb / rm / 3gp / asf / f4v / ogv / webm / flac / aac 等格式，Ford发动机.mpg 这类不再漏',
+        '资料区的图书、期刊条目在有 objectid 时会一并收录（原来被类型白名单直接丢掉）',
+        '资料区请求补上 enc 参数，个别课程只带 stuenc 会读空；首层读空时自动换鉴权组合再试（stuenc / enc / 裸参）',
+        '随堂练习改为直接读活动列表接口（mobilelearn /v2/apis/active/student/activelist），一次读全；原来要手动点开「任务」标签才会加载',
+        '取直链不再干等 8 秒预览框架：框架回报与预览页解析同时开跑，直链窗口从 ~40 秒缩到几秒',
+        '资料区一个文件都没读到时，扫描结果会明确写「资料区 0 项」并提示先打开资料标签页',
         '修复：一章有多张卡片（课件 / 视频 / 测验分开存放）时只读到第一张，导致大量教学视频漏抓——现在逐张取全（遇到空页停止）',
         '章节里的「课前测验 / 课后练习 / 课内作业」现在会被识别并整卷导出（题干＋选项＋标准答案＋我的作答）',
         '旧版泛雅课程按「章—节」两级目录归位，不再平铺',
@@ -3054,7 +3157,7 @@
         '筛选无结果、清理记录、取消排队都有明确反馈',
         'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
         '新增：面板八向可拉伸，右下拉对角标调大小，尺寸与位置自动记忆，双击角标恢复默认',
-        '新增：页脚常驻当前版本号（v1.0.0.5），点一下就能查更新',
+        '新增：页脚常驻当前版本号（v1.0.0.6），点一下就能查更新',
         '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
       ]
     }

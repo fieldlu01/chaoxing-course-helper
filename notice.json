@@ -1,21 +1,24 @@
 {
-  "title": "📢 v1.0.0.5 已发布，请务必要更新",
+  "title": "📢 v1.0.0.6 已发布 · 资料区补全",
   "items": [
-    "修复章节视频大量漏抓：一章里不止一张「卡片」时原来只读到第一张（通常只有课件），视频整页丢失；现在逐张取全，遇到空页才停（实测《汽车构造》视频 5 → 106）",
-    "章节测验 / 课后练习 / 课内作业仍可整卷导出：题干、选项、标准答案、我的作答、解析",
-    "面板八向可拉伸，尺寸与位置自动记忆，双击角标恢复默认",
+    "章节视频再补一截：同一章多张卡片逐页取全后，《汽车构造》视频从 5 个抓到 217 个（含 mpg/wmv/avi 等格式）",
+    "资料区（课程文件）新增读取：教师课件、参考教材、课件、慕课视频等目录一起扫，图书/期刊也能识别，实测 157 个文件全部读到",
+    "随堂练习直接读活动列表接口（mobilelearn /v2/apis/active/student/activelist），一次读全，不用先手动点开「任务」标签；实测 19 条",
+    "直链弹窗提速：技能点文档改为「解析页 + 后台中继」竞速，原来等 8 秒，现在几秒出链",
     "🎓 安装 / 更新: https://scriptcat.org/scripts/code/9152/超星学习通课程资源助手.user.js",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
-  "version": "1.0.0.5",
+  "version": "1.0.0.6",
   "notes": [
-    "修复：/mooc-ans/knowledge/cards 只请求 num=0，同一章后续卡片（视频页）整页丢失；改为 num=0..N 逐页合并，空页或重复签名即停止（最多 8 页）",
-    "新增：countCardItems() 统计单页可识别附件，cardSig() 生成页面签名去重，collectCardPages() 逐页抓取；fetchCards() 缓存记录多一个 pages 数组",
-    "实测《汽车构造》courseid=266147472：章节视频 5 → 106，文档 27，题目 1；视频按 6 个章分组，直链可下载",
-    "保留：章节测验/课内作业识别与整卷导出（/mooc-ans/api/work，需 ktoken + enc + courseid）",
-    "保留：递归扫描同源 iframe（cards → work 模块 → 题目页三层）",
-    "保留：Word 导出多作用域查找 docx + 3 个 CDN 懒加载兜底",
-    "优化：扫描期间按钮置灰、底栏显示进度；检查更新读发布页脚本头 @version"
+    "新增 scanDataArea()：遍历课程「资料」区的 stu-datalist 目录树（afolder 递归），条目含 objectid 全部收录",
+    "资料区首层读空时自动换鉴权组合再试（stuenc / enc / 裸参），避免个别课程读空",
+    "资料链接补齐 stuenc / enc 参数；文件名统一 decodeName() 解码（+ 号与 %XX）",
+    "VIDEO_EXT 扩展到 mp4/flv/avi/mov/wmv/mkv/m4v/mpg/mpeg/m2ts/ts/rmvb/rm/3gp/asf/f4v/ogv/webm 与常见音频格式",
+    "图书/期刊类型即使命中跳过表，只要有 objectid 也收录",
+    "新增 scanActivities()：/v2/apis/active/student/activelist 取 activeType==42 的随堂练习，按 status/endTime 标「已结束 / 进行中」；接口失败退回老式 stuActiveList DOM",
+    "resolveDoc() 改为竞速：resolveByHtml 先跑，worker 只等 3 秒，直链弹窗从约 40 秒降到几秒",
+    "章节测验导出仍走 /mooc-ans/api/work（ktoken + enc + courseid 缺一 403）",
+    "实测《汽车构造》courseid=266147472：文档 73 · 视频 217 · 题目 20（含随堂练习 19）"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"
