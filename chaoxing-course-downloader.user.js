@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.4
+// @version      1.0.0.5
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.4';
+  const VERSION = '1.0.0.5';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -692,10 +692,63 @@
       : ['https://mooc1.chaoxing.com', 'https://mooc1-1.chaoxing.com'];
   }
 
-  // 取某章的课件页（顺带拿到 AttachmentSetting），结果缓存，扫描和导出复用
+  // 一页课件里有多少个可识别附件（章节测验 / 文档 / 视频）
+  function countCardItems(html) {
+    if (!html) return 0;
+    try {
+      const d = new DOMParser().parseFromString(html, 'text/html');
+      let n = 0;
+      d.querySelectorAll('iframe[data]').forEach((f) => {
+        const raw = f.getAttribute('data') || '';
+        if (!raw || raw.length < 5) return;
+        let m = {};
+        try { m = JSON.parse(raw) || {}; } catch (e) { return; }
+        if (m.workid || m.objectid || m.objectId || m.title || m.name) n++;
+      });
+      return n;
+    } catch (e) { return 0; }
+  }
+
+  function cardSig(html) {
+    try {
+      const d = new DOMParser().parseFromString(html, 'text/html');
+      const ids = [];
+      d.querySelectorAll('iframe[data]').forEach((f) => {
+        let m = {};
+        try { m = JSON.parse(f.getAttribute('data') || '{}') || {}; } catch (e) { return; }
+        const id = String(m.objectid || m.objectId || m.workid || '');
+        if (id) ids.push(id);
+      });
+      return ids.sort().join(',');
+    } catch (e) { return ''; }
+  }
+
+  // 一章常常不止一张“卡片”：课件一张、视频若干张、测验一张，num=0 只给第一张。
+  // 从 num=1 往后逐张取，遇到空页 / 重复页就停（最多 8 张，防死循环）。
+  async function collectCardPages(c, host, m2, kid, first) {
+    const pages = first ? [first] : [];
+    const seen = new Set(first ? [cardSig(first)] : []);
+    for (let num = 1; num <= 8; num++) {
+      const u = host + '/mooc-ans/knowledge/cards?' + new URLSearchParams({
+        clazzid: c.clazzid, courseid: c.courseid, knowledgeid: kid,
+        num, ut: 's', cpi: c.cpi || '', mooc2: m2
+      }).toString();
+      let html = '';
+      try { html = (await httpGet(u)).text || ''; } catch (e) { html = ''; }
+      if (!html || html.length < 400) break;
+      if (countCardItems(html) <= 0) break;
+      const sig = cardSig(html);
+      if (sig && seen.has(sig)) break;
+      seen.add(sig);
+      pages.push(html);
+    }
+    return pages;
+  }
+
+  // 取某章的全部卡片页（顺带拿到 AttachmentSetting 与视频列表），结果缓存，扫描和导出复用
   async function fetchCards(c, ch) {
     const kid = ch && ch.id ? String(ch.id) : '';
-    if (!kid) return { host: cardHosts(c)[0], html: '', setting: null, kid: '' };
+    if (!kid) return { host: cardHosts(c)[0], html: '', setting: null, kid: '', pages: [] };
     const hit = chapterCardsCache.get(kid);
     if (hit) return hit;
     const hosts = cardHosts(c);
@@ -710,12 +763,19 @@
         try { html = (await httpGet(u)).text || ''; } catch (e) { html = ''; }
         if (!html || html.length < 400) continue;
         const set = extractSettingJson(html);
-        const rec = { host, html, setting: set, mooc2: m2, kid };
-        if (set) { chapterCardsCache.set(kid, rec); return rec; }
-        if (!fallback) fallback = rec;
+        if (set) {
+          const pages = await collectCardPages(c, host, m2, kid, html);
+          const rec = { host, html, setting: set, mooc2: m2, kid, pages };
+          chapterCardsCache.set(kid, rec);
+          return rec;
+        }
+        if (!fallback) fallback = { host, html, setting: null, mooc2: m2, kid, pages: [html] };
       }
     }
-    const rec = fallback || { host: hosts[0], html: '', setting: null, kid };
+    const rec = fallback || { host: hosts[0], html: '', setting: null, kid, pages: [] };
+    if (rec.html && (!rec.pages || rec.pages.length <= 1)) {
+      try { rec.pages = await collectCardPages(c, rec.host, rec.mooc2 === undefined ? 1 : rec.mooc2, kid, rec.html); } catch (e) { /* 忽略 */ }
+    }
     chapterCardsCache.set(kid, rec);
     return rec;
   }
@@ -959,11 +1019,18 @@
           const batch = chapters.slice(i, i + 3);
           const res = await Promise.all(batch.map(async (ch) => {
             try {
-              // fetchCards 会同时拿到课件与 AttachmentSetting（测验接口要用的 ktoken/enc）
+              // fetchCards 会同时拿到全部卡片页（课件 / 视频 / 测验）与 AttachmentSetting
               const got = await fetchCards(c, ch);
               if (!got || !got.html) return [];
-              const d = new DOMParser().parseFromString(got.html, 'text/html');
-              return parseCards(stripTags(d), ch);
+              const pages = (got.pages && got.pages.length) ? got.pages : [got.html];
+              const out = [];
+              pages.forEach((pageHtml) => {
+                try {
+                  const d = new DOMParser().parseFromString(pageHtml, 'text/html');
+                  parseCards(stripTags(d), ch).forEach((it) => out.push(it));
+                } catch (e) { /* 单页解析失败忽略 */ }
+              });
+              return out;
             } catch (e) { return []; }
           }));
           res.forEach((arr) => chunks.push(...arr));
@@ -2974,8 +3041,9 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.4 已发布 · 面板可自由拉伸',
+      title: '📢 v1.0.0.5 已发布 · 章节视频全部找回',
       items: [
+        '修复：一章有多张卡片（课件 / 视频 / 测验分开存放）时只读到第一张，导致大量教学视频漏抓——现在逐张取全（遇到空页停止）',
         '章节里的「课前测验 / 课后练习 / 课内作业」现在会被识别并整卷导出（题干＋选项＋标准答案＋我的作答）',
         '旧版泛雅课程按「章—节」两级目录归位，不再平铺',
         '修复「重新下载 / 再次导出」点击无反应的问题',
@@ -2986,7 +3054,7 @@
         '筛选无结果、清理记录、取消排队都有明确反馈',
         'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
         '新增：面板八向可拉伸，右下拉对角标调大小，尺寸与位置自动记忆，双击角标恢复默认',
-        '新增：页脚常驻当前版本号（v1.0.0.4），点一下就能查更新',
+        '新增：页脚常驻当前版本号（v1.0.0.5），点一下就能查更新',
         '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
       ]
     }

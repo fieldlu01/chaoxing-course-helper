@@ -1,21 +1,21 @@
 {
-  "title": "📢 v1.0.0.4 已发布，请务必要更新",
+  "title": "📢 v1.0.0.5 已发布，请务必要更新",
   "items": [
-    "解决了一些提出BUG的用户",
-    "🎓 安装 / 更新:https://scriptcat.org/scripts/code/9152/超星学习通课程资源助手.user.js",
+    "修复章节视频大量漏抓：一章里不止一张「卡片」时原来只读到第一张（通常只有课件），视频整页丢失；现在逐张取全，遇到空页才停（实测《汽车构造》视频 5 → 106）",
+    "章节测验 / 课后练习 / 课内作业仍可整卷导出：题干、选项、标准答案、我的作答、解析",
+    "面板八向可拉伸，尺寸与位置自动记忆，双击角标恢复默认",
+    "🎓 安装 / 更新: https://scriptcat.org/scripts/code/9152/超星学习通课程资源助手.user.js",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
-  "version": "1.0.0.4",
+  "version": "1.0.0.5",
   "notes": [
-    "新增：章节测验/课内作业识别与整卷导出（/mooc-ans/api/work，需 ktoken + enc + courseid）",
-    "新增：递归扫描同源 iframe（cards → work 模块 → 题目页三层）",
-    "新增：题型化答案解析（单选映射选项正文、多选逐项、判断题、填空逐空）",
-    "修复：重新下载/再次导出按钮点不动（闭包拿到的是建行时的状态快照）",
-    "修复：底栏被「扫描完成」永久占用，下载队列进度看不见",
-    "修复：剪贴板被拒时只给出截断 40 字的链接，改为弹出完整直链窗口",
-    "修复：Word 导出静默降级——多作用域查找 docx，并支持 3 个 CDN 懒加载",
-    "优化：扫描期间按钮置灰、重读给出提示、更新弹窗区分「当前版本 / 发布版」",
-    "优化：检查更新改读发布页脚本头的 @version，不再依赖 notice.json 的版本号"
+    "修复：/mooc-ans/knowledge/cards 只请求 num=0，同一章后续卡片（视频页）整页丢失；改为 num=0..N 逐页合并，空页或重复签名即停止（最多 8 页）",
+    "新增：countCardItems() 统计单页可识别附件，cardSig() 生成页面签名去重，collectCardPages() 逐页抓取；fetchCards() 缓存记录多一个 pages 数组",
+    "实测《汽车构造》courseid=266147472：章节视频 5 → 106，文档 27，题目 1；视频按 6 个章分组，直链可下载",
+    "保留：章节测验/课内作业识别与整卷导出（/mooc-ans/api/work，需 ktoken + enc + courseid）",
+    "保留：递归扫描同源 iframe（cards → work 模块 → 题目页三层）",
+    "保留：Word 导出多作用域查找 docx + 3 个 CDN 懒加载兜底",
+    "优化：扫描期间按钮置灰、底栏显示进度；检查更新读发布页脚本头 @version"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"

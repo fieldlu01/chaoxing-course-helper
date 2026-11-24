@@ -3,7 +3,7 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.4-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.5-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
@@ -52,7 +52,7 @@
 - 尺寸与位置写入 `GM_setValue`，刷新、切页、收起再展开都保留
 - **双击右下角角标**恢复默认大小
 - 拖动标题栏移动、拖动边角改大小，两种操作互不干扰
-- 页脚右侧常驻当前版本号（如 `v1.0.0.4`），点一下直接打开更新弹窗
+- 页脚右侧常驻当前版本号（如 `v1.0.0.5`），点一下直接打开更新弹窗
 
 > 实现参照 jQuery UI `resizable` 的八向 `handles` + `dx/dy` + `_respectSize` 约束模型（拖动西/北边时同步位移，触到最小尺寸把对侧钉住），没有引入依赖。
 
@@ -130,6 +130,13 @@
 
 
 ## 更新记录
+
+### 1.0.0.5（2026-11-24）
+
+- **章节资源漏抓修复（重要）**：一章的内容不止一张卡片——课件、视频经常分开存在不同卡片里，接口靠 `num` 区分。旧代码只请求 `num=0`，所以每章只拿到第一张（通常是 PPT），后面的视频整页丢失。现在逐张往后取（`num=0..N`），遇到空页或内容重复的页才停，最多 8 张。
+- 实测《汽车构造》（`courseid=266147472`）：视频 **5 → 106**，文档 27，题目 1；106 个视频按 6 个章正确归组，直链照旧走 `/ananas/status/<objectid>`。
+- 新增 `countCardItems()`（数单页可识别附件）、`cardSig()`（页面签名，防重复页）、`collectCardPages()`（逐页抓取）；`fetchCards()` 返回的缓存记录里多一个 `pages` 数组，扫描与测验导出共用。
+- 页脚版本号更新为 `v1.0.0.5`。
 
 ### 1.0.0.4（2026-11-19）
 
