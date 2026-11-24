@@ -1,19 +1,19 @@
 {
-  "title": "📢 v1.0.0.7 已发布 · 重复项修复",
+  "title": "📢 v1.0.0.8 已发布 · 随堂练习去重 & 换章自动补收",
   "items": [
-    "修掉「每个文件都出现两次」：超星资料页会把同一份文件同时输出成桌面表格和手机卡片两套标记，现在解析层按 objectid / dataId / 目录＋文件名＋大小 三重归一，重复项只留一条",
+    "修掉题目里的双份：同一场随堂练习会既以「3 11-23」又以「3 11-23 16:29」出现（活动列表接口和页内 DOM 各报一次，旧缓存里还留着按答题页链接当 key 的旧条目）；现在统一按 activeId 归一，更新后重扫即合并",
+    "新增：章节学习页在右侧目录里换章时自动补收当章的视频 / 文档 / 章节测验，不用再手动点「重读」，补到时页脚会提示",
     "🎓 安装 / 更新: https://scriptcat.org/scripts/code/9152/超星学习通课程资源助手.user.js",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
-  "version": "1.0.0.7",
+  "version": "1.0.0.8",
   "notes": [
-    "根因：stu-datalist 的 HTML 把每个条目原样输出两遍（桌面表格 + 手机卡片栅格），两份的 name/type/dataId/objectid 完全一致；旧版按 key 去重，但两份落在 dataId 与 objectid 两类不同 key 上，于是都进了列表",
-    "ingest() 新增归一化表 docAlias / videoAlias（objectid → dataId → key）与 docNameAlias / videoNameAlias（目录键|文件名|大小 → key），同一份资源只保留一个 key",
-    "parseDatalistAll() 增加行签名去重 seenRow（type|dataId|objectid|name），解析阶段就挡掉完全重复的行",
-    "saveCache() 的合并写也按 objectid/dataId/key 归一，旧缓存里的重复条目在下次扫描时被替换掉",
-    "hydrateCache() 走同一个 ingest()，所以更新后载入旧缓存也不会显示双份",
-    "实测：课件目录 52 个 toOpen 匹配 = 26 个真实文件（各两份）；修复后 09.2 课件 40 行 → 26 行，绪论 2 行 → 1 行",
-    "实测：文档 59 · 视频 186 · 题目 20，列表内同名重复组 0 组（修复前 13 组）"
+    "根因：scanActivities() 用 key='quiz:'+activeId，而页内 activityItems() 早期版本用 key='url:'+答题页链接，两者对同一场练习建了两条；v1.0.0.7 只归一了文档/视频，没管题目",
+    "新增 quizKeyOf()：从答题页 URL 的 activeId 反推统一 key，ingestPaper() 与 saveCache() 的合并都走它",
+    "ingestPaper() 合并时保留名字更长的一条（接口名带「11-23 16:29」，页内 DOM 只有「11-23」）",
+    "新增 collectPage()：把当前页面（含同源 iframe 里的章节视频/文档/章节测验）并进列表，bootstrap / iframe load / URL 变化三处调用",
+    "修复场景：章节学习页换章只换中间 iframe，顶层 URL 常常不变，autoScan 又因缓存新鲜直接 return，导致换了章面板一动不动",
+    "实测：预置 6 条带重复的 papers 缓存 → 自动并成 3 条；本课题目 38 → 21（19 场随堂练习 + 2 条章节测验）"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"

@@ -3,7 +3,7 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.7-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.8-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
@@ -130,6 +130,12 @@
 
 
 ## 更新记录
+
+### 1.0.0.8（2026-11-24）
+
+- **随堂练习去重**：同一场练习会在列表里出现两行（「3 11-23」和「3 11-23 16:29」）。原因是有两个来源各建了一条 key：`scanActivities()` 用 `quiz:<activeId>`，页内 `activityItems()` 早期版本用 `url:<答题页链接>`；v1.0.0.7 只归一了文档/视频，题目没管。现在新增 `quizKeyOf()` 从答题页 URL 的 activeId 反推统一 key，`ingestPaper()` 与 `saveCache()` 合并都走它，合并时保留名字更长（带完整时间）的一条。实测预置 6 条带重复的 papers 缓存 → 自动并成 3 条；本课题目 38 → 21（19 场随堂练习 + 2 条章节测验）。
+- **换章自动补收**：新增 `collectPage()`，把当前页面（连同同源 iframe 里的章节视频/文档/章节测验）并进列表。章节学习页在右侧目录换章时只换中间 iframe、顶层 URL 往往不变，而 `autoScan()` 在缓存新鲜时会直接 return，导致换了章面板一动不动。现在 bootstrap、iframe 载入完成、URL 变化三处都会补收，补到内容时页脚提示「已从当前页面补到 N 项」。
+- 说明：章节学习页（mooc1 …/mycourse/studentstudy?chapterId=…）缓存新鲜时面板显示「已载入缓存」属正常，换章 / 点「重读」/「扫描」都会重新读当前页面。
 
 ### 1.0.0.7（2026-11-24）
 

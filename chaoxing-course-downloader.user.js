@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.7
+// @version      1.0.0.8
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.7';
+  const VERSION = '1.0.0.8';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -430,6 +430,7 @@
       const liTxt = li.textContent || '';
       const ended = /已结束|已截止/.test(liTxt) || (/结束时间/.test(liTxt) && !/剩余/.test(liTxt));
       out.push({
+        key: 'quiz:' + activeId, activeId,
         name, link: quizUrl(activeId), type: 'task', kind: 'paper',
         source: 'quiz', status: ended ? '已结束' : '进行中'
       });
@@ -470,6 +471,24 @@
       level = next;
     }
     return out;
+  }
+
+  // 页面级补收：把当前页面（连同同源 iframe 里的章节视频/文档/章节测验）并进列表。
+  // 章节学习页在右侧目录里换章时只换中间那个 iframe，顶层 URL 变化要走 pushState，
+  // 而 autoScan 在缓存还新鲜时会直接 return —— 结果就是换了章面板一动不动。
+  // 这里单独兜底：iframe 载入完成 / URL 变化时补收一次，并按补到的条数给提示。
+  function collectPage() {
+    if (ui.scanning) return 0;
+    const before = docs.size + videos.size + papers.size;
+    let items = [];
+    try { items = scanAll(); } catch (e) { items = []; }
+    items.forEach((it) => { try { ingest(it, null); } catch (e) { /* 忽略 */ } });
+    const added = docs.size + videos.size + papers.size - before;
+    if (added > 0) {
+      render();
+      setScanLabel('已从当前页面补到 ' + added + ' 项', scanState.finished, scanState.total);
+    }
+    return added;
   }
 
   const state = { scanned: false };
@@ -1133,12 +1152,13 @@
         if (x.dataId) return 'd:' + String(x.dataId);
         return 'k:' + String(x.key || '');
       };
-      const merge = (a, b) => {
+      const paperCanon = (x) => quizKeyOf(x) || (x.workid ? 'w:' + String(x.workid).toLowerCase() : 'k:' + String(x.key || ''));
+      const merge = (a, b, canonFn) => {
         const m = new Map();
         const seen = new Map();
         const put = (x) => {
           if (!x || !x.key) return;
-          const cn = canonOf(x);
+          const cn = (canonFn || canonOf)(x);
           const prev = seen.get(cn);
           if (prev) { m.delete(prev); }
           seen.set(cn, x.key);
@@ -1153,7 +1173,7 @@
         t: Date.now(),
         docs: merge(old.docs, Array.from(docs.values())),
         videos: merge(old.videos, Array.from(videos.values())),
-        papers: merge(old.papers, Array.from(papers.values()))
+        papers: merge(old.papers, Array.from(papers.values()), paperCanon)
       });
     } catch (e) { /* 忽略 */ }
   }
@@ -1585,6 +1605,7 @@
         status: raw.status || '',
         url: raw.link || '',
         workid: raw.workid || '',
+        activeId: raw.activeId || '',
         knowledgeid: raw.knowledgeid || '',
         questions: raw.questions || null,
         sectionKey: raw.sectionKey || (isQuiz ? 'paper:quiz' : (isChapter ? 'chwork' : 'paper:task')),
@@ -1660,13 +1681,31 @@
     if (!statusMap.has(key)) statusMap.set(key, { state: 'idle', pct: 0, msg: '' });
   }
 
+  // 随堂练习唯一标识是活动 id：答题页地址里带 activeId=xxx。
+  // 旧版本按答题页 URL 当 key（url:...），新版本按 quiz:<id>，两者必须归一到同一个 key，
+  // 否则同一场练习会在列表里出现两行（一行「3 11-23」，一行「3 11-23 16:29」）。
+  function quizKeyOf(x) {
+    if (!x) return '';
+    const u = String(x.url || x.link || '');
+    const m = u.match(/[?&]activeId=(\d+)/i);
+    if (m) return 'quiz:' + m[1];
+    const k = String(x.key || '');
+    if (/^quiz:\d+$/.test(k)) return k;
+    return '';
+  }
+
   function ingestPaper(p) {
-    if (!p || !p.key) return;
+    if (!p) return;
+    const qk = quizKeyOf(p);
+    if (qk) p.key = qk;
+    if (!p.key) return;
     const old = papers.get(p.key);
     if (old) {
       old.status = p.status || old.status;
       old.url = p.url || old.url;
-      old.name = p.name || old.name;
+      // 同一随堂练习常被「活动列表接口」和「页内 DOM」各报一次：接口名带「11-23 16:29」，
+      // 页内只有「11-23」。保留更长（信息更全）的那条，避免出现「3 11-23」+「3 11-23 16:29」两行。
+      if (p.name && (!old.name || p.name.length > old.name.length)) old.name = p.name;
       if (p.paperType) old.paperType = p.paperType;
       if (p.workid) old.workid = p.workid;
       if (p.knowledgeid) old.knowledgeid = p.knowledgeid;
@@ -3184,8 +3223,11 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.7 已发布 · 去重修复',
+      title: '📢 v1.0.0.8 已发布 · 随堂练习去重 & 换章自动补收',
       items: [
+        '修复：同一场随堂练习在「题目」里出现两行（一行「3 11-23」，一行「3 11-23 16:29」）——活动列表接口与页内 DOM 各报一次、旧缓存里还留着按答题页 URL 当 key 的旧条目；现在统一按 activeId 归一，旧缓存载入时也会自动并成一条',
+        '新增：在章节学习页右侧目录里换章时自动补收当前章节的视频/文档/章节测验，不用再手动点「重读」；补到内容时页脚提示「已从当前页面补到 N 项」',
+        '说明：章节学习页（mooc1 .../mycourse/studentstudy?chapterId=…）缓存新鲜时面板显示「已载入缓存」，这是正常的——换章、点「重读」或「扫描」都会读到当前页面',
         '修复：资料区每个文件在列表里出现两次——超星的资料页会同时输出「桌面表格」和「手机卡片」两套标记，同一份文件被算了两次；现在解析层按 objectid / dataId / 所在目录＋文件名＋大小 三重归一，重复项只留一条',
         '修复：旧缓存里的重复条目也会被清掉（缓存合并时同样做归一），更新后不用清缓存',
         '修复：同一份视频既在章节又在资料区时只保留一条，不再在「视频」里数两遍',
@@ -3207,7 +3249,7 @@
         '筛选无结果、清理记录、取消排队都有明确反馈',
         'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
         '新增：面板八向可拉伸，右下拉对角标调大小，尺寸与位置自动记忆，双击角标恢复默认',
-        '新增：页脚常驻当前版本号（v1.0.0.7），点一下就能查更新',
+        '新增：页脚常驻当前版本号（v1.0.0.8），点一下就能查更新',
         '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
       ]
     }
@@ -3823,10 +3865,21 @@
     broadcast({ type: 'HELLO' });
     [600, 1800, 4000, 8000].forEach((t) => setTimeout(() => broadcast({ type: 'HELLO' }), t));
 
-    scanAll().forEach((it) => ingest(it, null));
+    collectPage();
     render();
     updateFoot();
     fetchNotice();
+
+    // 章节页换章只换 iframe：载入完成就补收一次当前页的资源
+    let collectTimer = 0;
+    const scheduleCollect = () => {
+      clearTimeout(collectTimer);
+      collectTimer = setTimeout(() => collectPage(), 900);
+    };
+    document.addEventListener('load', (e) => {
+      const t = e.target;
+      if (t && t.tagName && t.tagName.toUpperCase() === 'IFRAME') scheduleCollect();
+    }, true);
 
     let timer = 0;
     const schedule = () => {
@@ -3849,7 +3902,7 @@
       if (location.href === lastUrl) return;
       lastUrl = location.href;
       clearTimeout(timer);
-      setTimeout(() => autoScan(false), 1000);
+      setTimeout(() => { autoScan(false); collectPage(); }, 1000);
     }, 1500);
   })();
 })();
