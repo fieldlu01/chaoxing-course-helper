@@ -3,12 +3,13 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.9-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.5-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
 - 脚本图标：学习通官方 icon（`http://pan-yz.chaoxing.com/favicon.ico`）
 - 脚本文件：`chaoxing-course-downloader.user.js`
+- 版本：`1.0.0.5`（版本号冻结于此，后续修复只改内容、不再升号）
 
 # 超星课程资源助手 · 使用说明
 
@@ -131,40 +132,19 @@
 
 ## 更新记录
 
-### 1.0.0.9（2026-11-24）
+### 1.0.0.5（2026-11-24 整合发布 · 版本号冻结于此）
 
-- **章节课件/视频归位到章节**：章节任务点里的课件（如「汽车构造01讲总论-2025.pptx」）常常在资料区也有一份，两条路径的 `sectionKey` 一条是 `ch:<knowledgeid>`、一条是 `dir:<dataId>`，旧逻辑是「后扫到的覆盖先扫到的」，资料区通常在后，于是章节归属被冲掉——章节 1 总论看起来是空的，其实文件躲进了资料 / 课件。现在 `ingest()` 合并时章节归属优先（不管先后顺序），资料区路径记到 `alsoAt`，行内提示「同见 资料 / 课件」，两边都能看到但只有一条。
-- **缓存里存成 null 的旧值不再让面板空白**：`store.get()` 读到 `null`/`undefined` 一律回退默认值。
-- 实测章节 1 总论：课件 1 个（汽车构造01讲总论-2025.pptx，8.0 MB，objectid `833ddfd40069e262fea170857372bc7c`）+ 视频 5 个全部归到 `ch:1221971179`；该课件预览页回报直链 `https://d0.cldisk.com/download/833ddfd40069e262fea170857372bc7c`，长度 8402722 与列表一致。
+> 这一版把 2026-11-24 当天的全部修复整合在一起发布，`@version` 就停在 `1.0.0.5`，之后只改内容不再升号。
 
-### 1.0.0.8（2026-11-24）
-
-- **随堂练习去重**：同一场练习会在列表里出现两行（「3 11-23」和「3 11-23 16:29」）。原因是有两个来源各建了一条 key：`scanActivities()` 用 `quiz:<activeId>`，页内 `activityItems()` 早期版本用 `url:<答题页链接>`；v1.0.0.7 只归一了文档/视频，题目没管。现在新增 `quizKeyOf()` 从答题页 URL 的 activeId 反推统一 key，`ingestPaper()` 与 `saveCache()` 合并都走它，合并时保留名字更长（带完整时间）的一条。实测预置 6 条带重复的 papers 缓存 → 自动并成 3 条；本课题目 38 → 21（19 场随堂练习 + 2 条章节测验）。
-- **换章自动补收**：新增 `collectPage()`，把当前页面（连同同源 iframe 里的章节视频/文档/章节测验）并进列表。章节学习页在右侧目录换章时只换中间 iframe、顶层 URL 往往不变，而 `autoScan()` 在缓存新鲜时会直接 return，导致换了章面板一动不动。现在 bootstrap、iframe 载入完成、URL 变化三处都会补收，补到内容时页脚提示「已从当前页面补到 N 项」。
-- 说明：章节学习页（mooc1 …/mycourse/studentstudy?chapterId=…）缓存新鲜时面板显示「已载入缓存」属正常，换章 / 点「重读」/「扫描」都会重新读当前页面。
-
-### 1.0.0.7（2026-11-24）
-
-- **重复项修复（重要）**：超星「资料」页的 `stu-datalist` 会把同一份文件原样输出两遍（桌面表格 + 手机卡片栅格），两份的 `name` / `type` / `dataId` / `objectid` 完全一致。旧版按 key 去重，但两份分别落在 `data:` 与 `obj:` 两类 key 上，于是同一个 PPT 在列表里出现两次。现在解析层按 **objectid → dataId → 目录键＋文件名＋大小** 三重归一，同一份资源只留一个 key。
-- **缓存同时清理**：`saveCache()` 的合并写与 `hydrateCache()` 都走同一套归一逻辑，更新后载入旧缓存也不会再显示双份，无需手动清缓存。
-- **章节与资料区不重复计数**：同一份视频既挂在章节又在资料区时只保留一条。
-- 实测《汽车构造》`courseid=266147472`：课件目录 40 行 → 26 行（25 个 PPT + 绪论 PDF），参考教材 16 → 14，列表内同名重复组 13 组 → **0 组**；文档 59 · 视频 186 · 题目 20。
-
-### 1.0.0.6（2026-11-24）
-
-- **资料区（课程文件）补全**：新增 `scanDataArea()`，从「资料」页的 `stu-datalist` 起步逐层遍历目录树（`afolder` 递归），教师课件、参考教材、课件、慕课视频等目录一起扫；文件名统一 `decodeName()` 解码。实测《汽车构造》资料区 157 个文件全部读到（pdf 21 / pptx 25 / mp4 103 / 其余 8）。
-- **视频格式扩展**：`VIDEO_EXT` 从 5 种扩到 18 种（mp4/flv/avi/mov/wmv/mkv/m4v/mpg/mpeg/m2ts/ts/rmvb/rm/3gp/asf/f4v/ogv/webm）外加常见音频；图书/期刊类型只要有 `objectid` 也收录。
-- **随堂练习一次读全**：新增 `scanActivities()`，直接调 `/v2/apis/active/student/activelist` 取 `activeType==42` 的随堂练习，按 `status`/`endTime` 标「已结束 / 进行中」。原来要先手动点开「任务」标签让 iframe 加载才有条目。实测本课 19 条。
+- **章节资源漏抓（重要）**：一章的内容不止一张卡片——课件、视频经常分开存在不同卡片里，接口靠 `num` 区分。旧代码只请求 `num=0`，所以每章只拿到第一张（通常是 PPT），后面的视频整页丢失。现在逐张往后取（`num=0..N`），遇到空页或内容重复的页才停，最多 8 张。新增 `countCardItems()` / `cardSig()` / `collectCardPages()`，`fetchCards()` 的缓存记录多了 `pages` 数组，扫描与测验导出共用。实测《汽车构造》（`courseid=266147472`）：视频 **5 → 106**。
+- **资料区补全**：新增 `scanDataArea()`，从「资料」页 `stu-datalist` 起步逐层遍历目录树（`afolder` 递归），教师课件、参考教材、课件、慕课视频一起扫，文件名走 `decodeName()` 解码。实测 157 个文件全读到（pdf 21 / pptx 25 / mp4 103 / 其余 8），Ford发动机.mpg 这类也不再漏（`VIDEO_EXT` 扩到 18 种视频 + 常见音频）。首层读空时自动换鉴权组合重试（`stuenc` / `enc` / 裸参）。
+- **资料区重复项（重要）**：`stu-datalist` 会把同一份文件原样输出两遍（桌面表格 + 手机卡片栅格），`name` / `type` / `dataId` / `objectid` 完全一致，旧版按 key 去重时两份分别落在 `data:` 与 `obj:` 两类 key 上，于是同一个 PPT 出现两次。现在按 **objectid → dataId → 目录键＋文件名＋大小** 三重归一，`saveCache()` 合并写与 `hydrateCache()` 走同一套逻辑，旧缓存也自动收敛。实测课件目录 40 行 → 26 行，同名重复组 13 组 → **0 组**。
+- **随堂练习一次读全 + 去重**：新增 `scanActivities()` 直接调 `/v2/apis/active/student/activelist` 取 `activeType==42`，按 `status`/`endTime` 标「已结束 / 进行中」，不必先点开「任务」标签（实测 19 条）。同一场练习原本会出两行（`quiz:<id>` 与 `url:<答题页>` 两套 key），现在 `quizKeyOf()` 统一归到 activeId，合并保留带完整时间的名字，本课题目 38 → 21。
+- **章节课件/视频归位到章节**：章节任务点里的课件常常在资料区也有一份，`sectionKey` 一条是 `ch:<knowledgeid>`、一条是 `dir:<dataId>`，旧逻辑「后扫到的覆盖先扫到的」会把章节归属冲掉——「1 总论」看着是空的，文件其实躲在 资料 / 课件。现在合并时章节优先，另一侧路径记 `alsoAt`，行内提示「同见 资料 / 课件」。实测 1 总论：课件 1（汽车构造01讲总论-2025.pptx，8.0 MB，`833ddfd40069e262fea170857372bc7c`）+ 视频 5 全部归到 `ch:1221971179`，直链 `https://d0.cldisk.com/download/833ddfd40069e262fea170857372bc7c` 长度 8402722 与列表一致。
+- **换章自动补收**：新增 `collectPage()`，bootstrap、iframe 载入完成、URL 变化三处都会把当前页面并进列表（章节页换章只换中间 iframe、顶层 URL 往往不变，而 `autoScan()` 缓存新鲜时直接 return）。补到内容时页脚提示「已从当前页面补到 N 项」。
 - **直链弹窗提速**：`resolveDoc()` 改为竞速——解析页先跑，后台中继只等 3 秒（原 8 秒），单个文件取链从约 40 秒降到几秒。
-- 资料区首层读空时自动换鉴权组合再试（`stuenc` / `enc` / 裸参）。
-- 实测《汽车构造》全课：文档 73 · 视频 217 · 题目 20（含随堂练习 19）。
-
-### 1.0.0.5（2026-11-24）
-
-- **章节资源漏抓修复（重要）**：一章的内容不止一张卡片——课件、视频经常分开存在不同卡片里，接口靠 `num` 区分。旧代码只请求 `num=0`，所以每章只拿到第一张（通常是 PPT），后面的视频整页丢失。现在逐张往后取（`num=0..N`），遇到空页或内容重复的页才停，最多 8 张。
-- 实测《汽车构造》（`courseid=266147472`）：视频 **5 → 106**，文档 27，题目 1；106 个视频按 6 个章正确归组，直链照旧走 `/ananas/status/<objectid>`。
-- 新增 `countCardItems()`（数单页可识别附件）、`cardSig()`（页面签名，防重复页）、`collectCardPages()`（逐页抓取）；`fetchCards()` 返回的缓存记录里多一个 `pages` 数组，扫描与测验导出共用。
-- 页脚版本号更新为 `v1.0.0.5`。
+- **健壮性**：`store.get()` 读到 `null`/`undefined` 回退默认值，缓存被写坏也不再让面板空白。
+- 实测《汽车构造》全课：文档 59 · 视频 186 · 题目 21（19 场随堂练习 + 2 条章节测验）；资料区 157 文件全部可下载。
 
 ### 1.0.0.4（2026-11-19）
 

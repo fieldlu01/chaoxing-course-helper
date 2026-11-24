@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.9
+// @version      1.0.0.5
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.9';
+  const VERSION = '1.0.0.5';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -3246,7 +3246,7 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.9 已发布 · 章节课件/视频归位到章节',
+      title: '📢 v1.0.0.5 已发布 · 资源与题目全量采集（版本号冻结于此）',
       items: [
         '修复：章节任务点里的课件、视频如果在资料区也有同一份，之前会被后扫的资料区覆盖路径，于是「章节 1 总论」这类分组看上去是空的（其实文件在资料 / 课件里）。现在同一份文件保留章节归属，行内标「同见 资料 / 课件」，两边都看得到、但只有一条',
         '修复：缓存里存成 null 的旧值会让读取拿到 null（面板偶发空白），现在一律当没有、回退默认值',
