@@ -2,6 +2,7 @@
   "title": "📢 v1.0.0.5 已发布 · 资源与题目全量采集（版本号冻结于此）",
   "items": [
     "这一版把章节多卡片漏抓、资料区补全、资料区双份重复、随堂练习去重、换章自动补收、章节课件归位到章节等修复整合发布",
+    "下载卡在「下载中 0%」、批量下载全部「下载超时」也修好了：预览框架被提前删掉，拿到的是死窗口，现在由下载任务自己持有框架，取回文件前不删",
     "🎓 安装 / 更新: https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
     "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定"
   ],
@@ -12,6 +13,7 @@
     "资料区：stu-datalist 逐层递归，桌面表格与手机卡片两套标记会在解析层按 objectid → dataId → 目录键＋文件名＋大小 三重归一",
     "题目：随堂练习一次读 /v2/apis/active/student/activelist，按 activeId 归一并保留带完整时间的名字；章节测验走 /mooc-ans/api/work（ktoken + enc + courseid 缺一 403）",
     "归属：章节 sectionKey 是 ch:<knowledgeid>，资料区是 dir:<dataId>，合并时章节优先，另一侧记 alsoAt 显示为「同见 …」",
+    "下载链路：openPreviewWorker() 开预览框架并持到 blob 取回，框架失败退 GM_xhr 抓二进制（90 秒超时），再不行交浏览器下载器；实测 5.9 MB PPT 2.4 秒跑完",
     "实测《汽车构造》courseid=266147472：文档 59 · 视频 186 · 题目 21，资料区 157 个文件全部可下载"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
