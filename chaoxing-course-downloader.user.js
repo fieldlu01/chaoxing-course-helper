@@ -1573,12 +1573,15 @@
     }
     if (d.type === 'PROGRESS') {
       const t = pendingTasks.get(d.id);
-      if (t && t.onProgress) t.onProgress(d.got, d.total);
+      if (!t) return;
+      if (t.reset) t.reset(); // 还有数据进来就不算卡住
+      if (t.onProgress) t.onProgress(d.got, d.total);
       return;
     }
     if (d.type === 'BLOB') {
       const t = pendingTasks.get(d.id);
       if (!t) return;
+      if (t.clearTimers) t.clearTimers();
       pendingTasks.delete(d.id);
       t.resolve({ buf: d.buf, name: d.name, size: d.size });
       return;
@@ -1586,6 +1589,7 @@
     if (d.type === 'FETCH_ERR') {
       const t = pendingTasks.get(d.id);
       if (!t) return;
+      if (t.clearTimers) t.clearTimers();
       pendingTasks.delete(d.id);
       t.reject(new Error(d.error || '下载失败'));
     }
@@ -1873,15 +1877,16 @@
   }
 
   // GM_xhr 取二进制（浏览器内无需 CORS，且可带 Referer）
-  function gmBinary(url) {
+  function gmBinary(url, onProgress) {
     return new Promise((resolve, reject) => {
       if (typeof GM_xmlhttpRequest !== 'function') return reject(new Error('缺少跨域请求能力'));
       GM_xmlhttpRequest({
         method: 'GET',
         url,
         responseType: 'arraybuffer',
-        timeout: 90000,
+        timeout: 600000,
         headers: { Referer: 'https://pan-yz.chaoxing.com/' },
+        onprogress: (e) => { if (onProgress && e) onProgress(e.loaded || 0, e.total || 0); },
         onload: (r) => {
           if (r.status >= 200 && r.status < 300 && r.response && r.response.byteLength) resolve(r.response);
           else reject(new Error('CDN 拒绝（HTTP ' + r.status + '）'));
@@ -1894,19 +1899,37 @@
 
   function retireWorker(frame) { setTimeout(() => { try { frame.remove(); } catch (e) { /* 忽略 */ } }, 180000); }
 
-  function requestBlob(win, url, name, taskId, onProgress, timeout) {
+  // opts.first：还没收到第一段数据时最多等多久（pan-yz 多数情况整份取完才一次性回报）
+  // opts.idle：已经收到数据后，多久没有新数据才算卡住（每收到一段进度就重新算起）
+  // opts.total：保险丝，极慢也总得有个上限
+  function requestBlob(win, url, name, taskId, onProgress, opts) {
+    const o = opts || {};
+    const firstMs = o.first || 180000;
+    const idleMs = o.idle || 90000;
+    const totalMs = o.total || 1800000;
     return new Promise((resolve, reject) => {
       if (!win) return reject(new Error('预览框架已失效'));
-      pendingTasks.set(taskId, { resolve, reject, onProgress });
+      let idleTimer = null;
+      let totalTimer = null;
+      let started = false;
+      const clear = () => {
+        if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+        if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
+      };
+      const arm = (ms) => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => { clear(); pendingTasks.delete(taskId); reject(new Error('下载停滞')); }, ms);
+      };
+      const armIdle = () => { started = true; arm(idleMs); };
+      pendingTasks.set(taskId, { resolve, reject, onProgress, reset: () => { if (!started) armIdle(); else arm(idleMs); }, clearTimers: clear });
       try {
         win.postMessage({ [MSG]: 1, type: 'FETCH', id: taskId, url, name }, '*');
       } catch (e) {
-        pendingTasks.delete(taskId);
+        clear(); pendingTasks.delete(taskId);
         return reject(new Error('无法与预览框架通信'));
       }
-      setTimeout(() => {
-        if (pendingTasks.has(taskId)) { pendingTasks.delete(taskId); reject(new Error('下载超时')); }
-      }, timeout || 180000);
+      arm(firstMs);
+      totalTimer = setTimeout(() => { clear(); pendingTasks.delete(taskId); reject(new Error('下载超时')); }, totalMs);
     });
   }
 
@@ -2087,90 +2110,89 @@
   }
 
   // 文档下载：自己开预览框架、持有到 blob 取回为止（框架已死窗口会 postMessage 无响应）
+  // 打开预览框架并等它回报 fileinfo：返回 { frame, info }，谁开谁负责 remove
+  async function openPreviewForItem(item, origin) {
+    if (item.objectid) {
+      const pw = await openPreviewWorker(origin + '/mooc-ans/screen/file?objectid=' + encodeURIComponent(item.objectid), item.objectid, 12000);
+      if (pw) return pw;
+    }
+    if (item.dataId) {
+      const pu = await previewUrlByDataId(item);
+      if (pu) {
+        const pw = await openPreviewWorker(pu, item.objectid, 12000);
+        if (pw) return pw;
+      }
+    }
+    return null;
+  }
+
+  // 走一次预览框架取回整份文件（这条链路有真实进度，且不受 CDN 直链 403 影响）
+  async function fetchByFrame(item, origin, key, onProgress) {
+    const pw = await openPreviewForItem(item, origin);
+    if (!pw) throw new Error('预览框架未回报地址');
+    try {
+      return await requestBlob(pw.frame.contentWindow, pw.info.download, item.name || pw.info.name,
+        key + '#' + Date.now(), onProgress, { first: 180000, idle: 90000, total: 1800000 });
+    } finally {
+      try { pw.frame.remove(); } catch (e) { /* 忽略 */ }
+    }
+  }
+
   async function runDocTask(key) {
     const item = docs.get(key);
     if (!item) return;
-    let frame = null;
+    const origin = (ownerMeta.get(item.key) || {}).origin || 'https://mooc1.chaoxing.com';
+    const showProgress = (got, total) => {
+      const pct = total ? Math.min(99, Math.round((got / total) * 100)) : 0;
+      setStatus(key, { state: 'downloading', pct, msg: fmtSize(got) + (total ? ' / ' + fmtSize(total) : '') });
+    };
     try {
       setStatus(key, { state: 'resolving', pct: 0, msg: '解析地址' });
-      const origin = (ownerMeta.get(item.key) || {}).origin || 'https://mooc1.chaoxing.com';
-      let info = null;
 
-      // ① 预览框架：objectid 直连，或先用 dataId 换预览地址
-      if (item.objectid) {
-        const pw = await openPreviewWorker(origin + '/mooc-ans/screen/file?objectid=' + encodeURIComponent(item.objectid), item.objectid, 8000);
-        if (pw) { frame = pw.frame; info = pw.info; info.win = pw.frame.contentWindow; }
-      }
-      if (!info && item.dataId) {
-        const pu = await previewUrlByDataId(item);
-        if (pu) {
-          const pw = await openPreviewWorker(pu, item.objectid, 8000);
-          if (pw) { frame = pw.frame; info = pw.info; info.win = pw.frame.contentWindow; }
-        }
-      }
-
-      // ② 框架没回报：退回 GM_xhr 抓预览页 HTML 里的 fileinfo
-      if (!info) info = await resolveByHtml(item);
-
-      // ③ 普通链接
-      if (!info) {
-        if (item.link) info = { direct: item.link, name: item.name };
-        else throw new Error('预览页未返回下载地址');
-      }
-
-      if (info.direct) {
-        setStatus(key, { state: 'downloading', pct: 0, msg: '浏览器接续下载' });
-        saveLink(info.direct, item.name);
-        setStatus(key, { state: 'done', pct: 100 });
-        return;
-      }
-
-      if (!info.win) {
-        // 框架取不到：GM_xhr 直接抓二进制，失败再交给浏览器下载器
-        setStatus(key, { state: 'downloading', pct: 0, msg: '取回文件' });
-        try {
-          const buf = await gmBinary(info.download);
-          saveBlob(buf, info.name || item.name);
-          if (!item.size) item.size = buf.byteLength;
-          setStatus(key, { state: 'done', pct: 100 });
-        } catch (e) {
-          saveLink(info.download, info.name || item.name);
-          setStatus(key, { state: 'done', pct: 100, msg: '已交给浏览器' });
-        }
-        return;
-      }
-
-      setStatus(key, { state: 'downloading', pct: 0, msg: '开始接收' });
+      // ① 预览框架是主路：只有「60 秒没有任何新数据 / 与框架断了」才失败。
+      //    失败先重开一张新框架再试一次，不直接掉到直连——掉过去等于整份文件从头再下一遍。
       let out = null;
-      try {
-        out = await requestBlob(info.win, info.download, item.name || info.name, key + '#' + Date.now(),
-          (got, total) => {
-            const pct = total ? Math.min(99, Math.round((got / total) * 100)) : 0;
-            setStatus(key, { state: 'downloading', pct, msg: fmtSize(got) + (total ? ' / ' + fmtSize(total) : '') });
-          }, 20000);
-      } catch (e) {
-        // 框架这条路过不去（签名过期 / 直链 403）：换 GM_xhr，再不行交给浏览器
+      let frameErr = null;
+      for (let attempt = 0; attempt < 2 && !out; attempt++) {
+        try {
+          setStatus(key, { state: 'downloading', pct: 0, msg: attempt ? '重开预览框架' : '开始接收' });
+          out = await fetchByFrame(item, origin, key, showProgress);
+        } catch (e) { frameErr = e; }
+      }
+
+      // ② 框架两次都没成：抓预览页里的地址，用 GM_xhr 直连取回
+      if (!out) {
+        let info = null;
+        try { info = await resolveByHtml(item); } catch (e) { info = null; }
+        if (info && info.direct) {
+          setStatus(key, { state: 'downloading', pct: 0, msg: '浏览器接续下载' });
+          saveLink(info.direct, item.name);
+          setStatus(key, { state: 'done', pct: 100 });
+          return;
+        }
+        const url = (info && info.download) || item.link || '';
+        if (!url) throw frameErr || new Error('缺少可下载地址');
+        const nm = (info && info.name) || item.name;
         setStatus(key, { state: 'downloading', pct: 0, msg: '改用直连接收' });
         try {
-          const buf = await gmBinary(info.download);
-          saveBlob(buf, info.name || item.name);
-          if (!item.size) item.size = buf.byteLength;
-          setStatus(key, { state: 'done', pct: 100 });
-          return;
-        } catch (e2) {
-          saveLink(info.download, info.name || item.name);
+          const buf = await gmBinary(url, (loaded, total) => {
+            const pct = total ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
+            setStatus(key, { state: 'downloading', pct, msg: '直连 ' + fmtSize(loaded) + (total ? ' / ' + fmtSize(total) : '') });
+          });
+          out = { buf, name: nm };
+        } catch (e) {
+          saveLink(url, nm);
           setStatus(key, { state: 'done', pct: 100, msg: '已交给浏览器' });
           return;
         }
       }
+
       saveBlob(out.buf, out.name || item.name);
-      if (!item.size && out.size) item.size = out.size;
+      if (!item.size) item.size = out.size || (out.buf && out.buf.byteLength) || 0;
       setStatus(key, { state: 'done', pct: 100, msg: '' });
     } catch (e) {
       const msg = cleanErr(e);
       setStatus(key, { state: /缺少可下载地址|预览页未返回|取不到/.test(msg) ? 'needpreview' : 'error', msg });
-    } finally {
-      if (frame) { try { frame.remove(); } catch (e) { /* 忽略 */ } }
     }
   }
 
