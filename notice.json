@@ -1,11 +1,10 @@
 {
-  "title": "📢 v1.0.0.5 已发布 · 资源与题目全量采集（版本号冻结于此）",
+  "title": "📢 v1.0.0.5 11月25日 重新发布 ",
   "items": [
-    "这一版把章节多卡片漏抓、资料区补全、资料区双份重复、随堂练习去重、换章自动补收、章节课件归位到章节等修复整合发布",
-    "下载卡在「下载中 0%」、批量下载全部「下载超时」也修好了：预览框架被提前删掉，拿到的是死窗口，现在由下载任务自己持有框架，取回文件前不删",
+    
     "🎓 安装 / 更新: https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
-    "注意：仅用于个人已修课程资料备份，请遵守学校与平台规定",
-    "华师等小雅平台工具:https://scriptcat.org/zh-CN/script-show-page/5881"
+    "⚠️ 注意：仅用于个人已修课程资料备份，请遵守学校与平台规定",
+    "🎖️ 华师等小雅平台工具:https://scriptcat.org/zh-CN/script-show-page/5881"
   ],
   "version": "1.0.0.5",
   "notes": [
