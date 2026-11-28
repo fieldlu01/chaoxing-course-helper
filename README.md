@@ -3,13 +3,13 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.5-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.6-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
 - 脚本图标：学习通官方 icon（`http://pan-yz.chaoxing.com/favicon.ico`）
 - 脚本文件：`chaoxing-course-downloader.user.js`
-- 版本：`1.0.0.5`（版本号冻结于此，后续修复只改内容、不再升号）
+- 版本：`1.0.0.6`（1.0.0.5 的「冻结」在 1.0.0.6 解除：修复要走到已装用户的更新检查里，只能升号）
 
 # 超星课程资源助手 · 使用说明
 
@@ -53,7 +53,8 @@
 - 尺寸与位置写入 `GM_setValue`，刷新、切页、收起再展开都保留
 - **双击右下角角标**恢复默认大小
 - 拖动标题栏移动、拖动边角改大小，两种操作互不干扰
-- 页脚右侧常驻当前版本号（如 `v1.0.0.5`），点一下直接打开更新弹窗
+- 页脚右侧常驻当前版本号（如 `v1.0.0.6`），点一下直接打开更新弹窗
+- **主页入口**：顶栏「主页」文字按钮（与「更新 / 扫描 / 重读」同一款纸签），新标签打开 <http://fieldlu.top/>；页脚不再重复放第二个入口
 
 > 实现参照 jQuery UI `resizable` 的八向 `handles` + `dx/dy` + `_respectSize` 约束模型（拖动西/北边时同步位移，触到最小尺寸把对侧钉住），没有引入依赖。
 
@@ -131,6 +132,19 @@
 
 
 ## 更新记录
+
+### 1.0.0.6（2026-11-29）
+
+> 解除 1.0.0.5 的版本冻结：修复得能被已安装脚本的「检查更新」看到，否则只能手动重装。
+
+- **视频进度条不动（本次主修）**：`runVideoTask()` 原来把地址直接丢给 `GM_download`，管理器不回报 `onprogress`，`statusMap.pct` 就永远停在 0——下载其实在跑，界面却是「下载中 0% · 提交下载」一动不动。现在改用 `GM_xmlhttpRequest` 按 `Range` 分块取回（块大小随文件大小取 4 / 8 / 16 MB），每块到手就把「已到手字节 / 总字节」交给 `makeVideoProgress()`，百分比由真实字节数算出，并带速度估算（指数平滑）与约 5 帧/秒的节流；行内细条与页脚「当前 x%」同源刷新。
+- **降级链不破**：分块直取 → `GM_download`（同样接了 `onprogress`）→ 浏览器原生下载，任何一级失败自动后退。CDN 不认 `Range` 时，`gmRange()` 在 `onprogress` 里发现响应总量远超本段就立刻 `abort`（不让整包进内存），改按整份收取或交下载器。
+- **不再假装 0%**：拿不到总大小就置 `indet`，状态写「已接收 x MB · 速度」，进度条走 `@keyframes cxdl-prog-run` 跑马灯，总量到手立刻切回真实百分比。
+- **内存与并发**：分块下载只驻留当前一块，`Blob` 片段由浏览器落到临时区，几百 MB 的视频不会顶爆 JS 堆；并发仍是 `CONCURRENCY = 2`。
+- **主页入口**：顶栏「主页」文字按钮（与「更新 / 扫描 / 重读」同一款纸签，去掉箭头与图标字形），新标签打开 <http://fieldlu.top/>（`rel="noopener noreferrer"`）；页脚不再重复放第二个入口。
+- **按钮全部重做（中国风纸墨）**：新增一组设计记号 `--paper-hi / --paper-lo / --jin-line / --zhu-hi / --zhu-deep / --seal-shadow / --song`。次按钮是宣纸起凸（渐变 + 内高光 + 墨线），hover 金线描边转朱红；主按钮是朱红渐变 + 柔光 + 米色字（朱印白文）；行内「下载」朱红描边；筛选标签选中即盖朱印；勾选框改为 `appearance:none` 的白宣小方印 + 米色对勾；页脚文字按钮带一道淡朱红细线；更新弹窗按钮与面板同套；悬浮「资源」章加内双线。所有按钮补了 `:active` 压印与 `:focus-visible` 焦点环，禁用态统一降透明度。
+- **窄面板适配**：顶栏加按钮后 320px 会被挤成竖排，改用 `.head` 不折行 + 标题省略 + `container-type: inline-size` 容器查询（≤352px 收紧内距与字距），320px 下标题与五个按钮仍完整；状态行 `.sub` 改单行、尾部省略，长文件名/速度不再把「128 MB」折成两行。
+- **换行与字号取舍**：`PDF / PPT / Word` 这排筛选标签保留黑体（宋体小字会把拉丁字母压得发虚），其余按钮走宋体以贴合面板的中国风。
 
 ### 1.0.0.5（2026-11-24 整合发布 · 版本号冻结于此）
 

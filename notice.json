@@ -1,18 +1,22 @@
 {
-  "title": "📢 v1.0.0.5 11月25日 重新发布 ",
+  "title": "📢 v1.0.0.6 11月29日 · 视频进度条实时刷新 + 面板按钮重做",
   "items": [
-    
     "🎓 安装 / 更新: https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
+    "🏠 新增：顶栏「主页」文字按钮，直达作者主页 http://fieldlu.top/",
+    "🎨 面板按钮全部重做：纸签次按钮、朱印主按钮、方形勾选、纸签筛选，hover/按下都有回弹"
   ],
-  "version": "1.0.0.5",
+  "version": "1.0.0.6",
   "notes": [
-    "版本号冻结：@version 与脚本内 const VERSION 统一为 1.0.0.5，更新检查读发布页 @version，同号即视为同一版，不会再提示有新版",
-    "章节资源：/mooc-ans/knowledge/cards 的 num 是卡片序号，一章常有多张卡片（课件 / 视频 / 测验分开），现在 num=0..8 逐页取，空页或签名重复即停",
-    "资料区：stu-datalist 逐层递归，桌面表格与手机卡片两套标记会在解析层按 objectid → dataId → 目录键＋文件名＋大小 三重归一",
-    "题目：随堂练习一次读 /v2/apis/active/student/activelist，按 activeId 归一并保留带完整时间的名字；章节测验走 /mooc-ans/api/work（ktoken + enc + courseid 缺一 403）",
-    "归属：章节 sectionKey 是 ch:<knowledgeid>，资料区是 dir:<dataId>，合并时章节优先，另一侧记 alsoAt 显示为「同见 …」",
-    "下载链路：openPreviewWorker() 开预览框架并持到 blob 取回，框架失败退 GM_xhr 抓二进制（90 秒超时），再不行交浏览器下载器；实测 5.9 MB PPT 2.4 秒跑完",
-    "实测《汽车构造》courseid=266147472：文档 59 · 视频 186 · 题目 21，资料区 157 个文件全部可下载"
+    "进度条（本次主修）：视频原来走 GM_download，管理器不回报 onprogress，界面只能停在 0% 干等「已提交」。现在按 Range 分块直取（4 / 8 / 16 MB 随文件大小自适应），每块到手就把「已到手 / 总大小 · 速度」推给进度条，百分比由真实字节数算出",
+    "降级链：分块直取失败 → 下载器（带 onprogress）→ 浏览器原生下载；每级失败自动后退，拿进度不会把下载搞挂",
+    "不认 Range 的 CDN：探测到响应总量远超本段时立刻 abort（避免整包进内存），改按整份收取或交下载器",
+    "未知总量：不糊假 0%，进度条走跑马灯 + 「已接收 x MB」，总量到手立刻切回百分比",
+    "内存与节流：分块下载只驻留当前一块（Blob 片段由浏览器落临时区），上报约 5 帧/秒并做速度指数平滑，几百 MB 的视频也不顶爆堆、不刷爆 DOM",
+    "界面：页脚队列进行中时显示「当前 x%」；状态行单行显示，末尾省略号截断，不再折成两行",
+    "按钮重做：顶栏「主页 / 更新 / 扫描 / 重读」是淡纸签（内描边 + 内高光，hover 金线转朱红，按下压印）；主按钮朱红渐变带柔光；行内「下载」朱红描边；筛选标签选中即盖朱印；勾选框改成白宣底小方印 + 米色对勾；页脚文字按钮带淡朱红细线；更新弹窗按钮同一套；悬浮「资源」章加内双线",
+    "主页入口：顶栏「主页」文字按钮（与其它按钮同款，新标签打开），页脚不再重复放一个",
+    "窄面板：面板拉到 320px 时自动收紧内距与字距，标题与五个按钮仍完整显示（容器查询按面板宽度生效）",
+    "其余能力沿用 v1.0.0.5：章节卡片逐张取全、资料区三重归一、随堂练习走活动列表接口、章节测验整卷导出"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"

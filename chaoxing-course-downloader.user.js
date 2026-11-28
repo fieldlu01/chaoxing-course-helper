@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.5
+// @version      1.0.0.6
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.5';
+  const VERSION = '1.0.0.6';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -1877,7 +1877,7 @@
   }
 
   // GM_xhr 取二进制（浏览器内无需 CORS，且可带 Referer）
-  function gmBinary(url, onProgress) {
+  function gmBinary(url, onProgress, headers) {
     return new Promise((resolve, reject) => {
       if (typeof GM_xmlhttpRequest !== 'function') return reject(new Error('缺少跨域请求能力'));
       GM_xmlhttpRequest({
@@ -1885,7 +1885,7 @@
         url,
         responseType: 'arraybuffer',
         timeout: 600000,
-        headers: { Referer: 'https://pan-yz.chaoxing.com/' },
+        headers: Object.assign({ Referer: 'https://pan-yz.chaoxing.com/' }, headers || {}),
         onprogress: (e) => { if (onProgress && e) onProgress(e.loaded || 0, e.total || 0); },
         onload: (r) => {
           if (r.status >= 200 && r.status < 300 && r.response && r.response.byteLength) resolve(r.response);
@@ -1895,6 +1895,129 @@
         ontimeout: () => reject(new Error('下载超时'))
       });
     });
+  }
+
+  // 从 Content-Range 里取总长度（bytes 0-1/123456 → 123456）
+  function totalFromRange(headers) {
+    const m = String(headers || '').match(/content-range\s*:\s*bytes\s+[^/]*\/(\d+)/i);
+    return m ? Number(m[1]) || 0 : 0;
+  }
+
+  // 取一段字节（Range）。服务器不认 Range 会把整包推下来：
+  // 整包不算大（≤ VIDEO_WHOLE_LIMIT）就顺势收下，此时 onDelta 报的是整包进度；
+  // 整包太大就立刻掐断，别把内存吃光，改走下载器。
+  const VIDEO_WHOLE_LIMIT = 200 * 1024 * 1024;
+  function gmRange(url, start, end, headers, onDelta) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== 'function') return reject(new Error('缺少跨域请求能力'));
+      const want = end - start + 1;
+      let settled = false;
+      let req = null;
+      let abortReason = '';
+      const finish = (fn, v) => { if (settled) return; settled = true; fn(v); };
+      req = GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        responseType: 'arraybuffer',
+        timeout: 180000,
+        headers: Object.assign({}, headers || {}, { Range: 'bytes=' + start + '-' + end }),
+        onprogress: (e) => {
+          if (!e) return;
+          const tot = e.total || 0;
+          if (tot && tot > want + 1024 && tot > VIDEO_WHOLE_LIMIT) {
+            abortReason = 'CDN 不认分段且文件过大';
+            try { req.abort(); } catch (err) { /* 忽略 */ }
+            finish(reject, new Error(abortReason));
+            return;
+          }
+          if (onDelta) onDelta(e.loaded || 0, tot);
+        },
+        onload: (r) => {
+          const buf = r.response;
+          if (!buf || !buf.byteLength) return finish(reject, new Error('CDN 返回空内容（HTTP ' + r.status + '）'));
+          if (r.status === 206) return finish(resolve, { buf, status: 206, total: totalFromRange(r.responseHeaders) });
+          if (r.status >= 200 && r.status < 300) return finish(resolve, { buf, status: r.status, total: buf.byteLength });
+          finish(reject, new Error('CDN 拒绝（HTTP ' + r.status + '）'));
+        },
+        onabort: () => finish(reject, new Error(abortReason || '已中断')),
+        onerror: () => finish(reject, new Error('下载失败')),
+        ontimeout: () => finish(reject, new Error('下载超时'))
+      });
+    });
+  }
+
+  // 视频取回：优先按 Range 分块，边下边把「已到手字节 / 总字节」报给进度条，
+  // 内存里只驻留当前一块（Blob 片段由浏览器自己落到临时区），几百 MB 也不会顶爆堆。
+  // CDN 不认 Range（回 200 整包）时按整份收下；连整份都拿不动就抛错，交给下载器。
+  async function fetchVideoBlob(url, size, prog, headers) {
+    const h = headers || {};
+    let total = Number(size) || 0;
+    if (total > 0) {
+      const chunk = total >= 512 * 1024 * 1024 ? (16 * 1024 * 1024)
+        : total >= 128 * 1024 * 1024 ? (8 * 1024 * 1024)
+          : (4 * 1024 * 1024);
+      const parts = [];
+      let got = 0;
+      while (got < total) {
+        const end = Math.min(got + chunk, total) - 1;
+        const want = end - got + 1;
+        const seg = await gmRange(url, got, end, h, (loaded, segTotal) => {
+          if (!prog) return;
+          // 服务器在推整包（不认 Range）：直接按整包总量报进度
+          if (segTotal && segTotal > want + 1024) { prog.report(loaded, segTotal); return; }
+          prog.report(got + Math.min(loaded, chunk), total);
+        });
+        if (seg.status !== 206) {
+          // 整包已到手（不认 Range 的 CDN），直接收尾
+          if (prog) prog.report(seg.buf.byteLength, seg.buf.byteLength);
+          return new Blob([seg.buf], { type: 'video/mp4' });
+        }
+        parts.push(new Blob([seg.buf], { type: 'video/mp4' }));
+        got += seg.buf.byteLength;
+        if (prog) prog.report(got, total);
+        if (!seg.buf.byteLength) break;
+      }
+      return new Blob(parts, { type: 'video/mp4' });
+    }
+    // 总长未知：整份取，靠响应头里的总量算百分比（取不到就报已接收字节）
+    const buf = await gmBinary(url, (loaded, tot) => { if (prog) prog.report(loaded, tot); }, h);
+    return new Blob([buf], { type: 'video/mp4' });
+  }
+
+  // 进度上报器：节流（最多约 5 帧/秒）+ 速度估算。
+  // 有总大小时给真实百分比；没有就标 indet，让进度条走跑马灯而不是僵在 0%。
+  function makeVideoProgress(key, sizeHint) {
+    let size = Number(sizeHint) || 0;
+    let lastPaint = 0;
+    let lastT = 0;
+    let lastBytes = 0;
+    let speed = 0;
+    return {
+      setTotal(n) { const v = Number(n) || 0; if (!size && v > 0) size = v; },
+      report(got, total) {
+        got = Number(got) || 0;
+        const tot = Number(total) || 0;
+        if (!size && tot > 0) size = tot;
+        const now = Date.now();
+        if (lastT && got > lastBytes) {
+          const inst = (got - lastBytes) * 1000 / Math.max(1, now - lastT);
+          speed = speed ? speed * 0.65 + inst * 0.35 : inst;
+        }
+        lastT = now;
+        lastBytes = got;
+        const rate = speed > 0 ? ' · ' + fmtSize(Math.round(speed)) + '/s' : '';
+        if (!size) {
+          if (now - lastPaint < 200) return;
+          lastPaint = now;
+          setStatus(key, { state: 'downloading', pct: 0, indet: true, msg: '已接收 ' + (fmtSize(got) || '0 B') + rate });
+          return;
+        }
+        const pct = got >= size ? 99 : Math.max(1, Math.min(99, Math.floor(got / size * 100)));
+        if (now - lastPaint < 200 && pct < 99) return;
+        lastPaint = now;
+        setStatus(key, { state: 'downloading', pct, indet: false, msg: fmtSize(got) + ' / ' + fmtSize(size) + rate });
+      }
+    };
   }
 
   function retireWorker(frame) { setTimeout(() => { try { frame.remove(); } catch (e) { /* 忽略 */ } }, 180000); }
@@ -2107,6 +2230,8 @@
     const next = Object.assign({}, cur, patch);
     statusMap.set(key, next);
     paintRow(key, next);
+    // 底栏跟着进度跑（百分比/速度变了才动，节流已在上报侧做过）
+    try { updateFoot(); } catch (e) { /* 界面未就绪 */ }
   }
 
   // 文档下载：自己开预览框架、持有到 blob 取回为止（框架已死窗口会 postMessage 无响应）
@@ -2279,44 +2404,55 @@
       const url = String(info.download || info.http || '').replace(/^http:\/\//i, 'https://');
 
       const size = info.length || item.size || 0;
-      setStatus(key, { state: 'downloading', pct: 0, msg: '提交下载' });
+      const prog = makeVideoProgress(key, size);
+      setStatus(key, { state: 'downloading', pct: 0, indet: !size, msg: size ? '连接视频服务器' : '连接中' });
 
       let via = '';
-      if (typeof GM_download === 'function') {
+      // ① 直取：分块 Range 边下边报进度（这是唯一能给到真实百分比的路子），
+      //    下载器那条路（GM_download）多数管理器不回报进度，放它后面当兜底。
+      if (typeof GM_xmlhttpRequest === 'function') {
         try {
+          const blob = await fetchVideoBlob(url, size, prog, { Referer: 'https://mooc1.chaoxing.com/' });
+          if (!blob || !blob.size) throw new Error('取到空文件');
+          prog.report(blob.size, blob.size);
+          saveBlobFile(blob, name);
+          if (!item.size) item.size = blob.size;
+          via = '直取';
+        } catch (e) { via = ''; }
+      }
+
+      // ② 直取不成（CDN 拦 Range / 单片超大 / 管理器禁跨域）才交下载器：
+      //    能回报 onprogress 就给真实进度，回报不了就维持跑马灯，至少不假装 0%。
+      if (!via && typeof GM_download === 'function') {
+        try {
+          setStatus(key, { state: 'downloading', pct: 0, indet: true, msg: '交给下载器' });
           await new Promise((resolve, reject) => {
             GM_download({
               url, name, saveAs: false,
               headers: { Referer: 'https://mooc1.chaoxing.com/' },
+              onprogress: (e) => {
+                if (!e) return;
+                prog.report(e.loaded || 0, e.total || e.totalSize || 0);
+              },
               onload: () => resolve(),
               onerror: (e) => reject(new Error((e && e.error) || 'GM_download 失败')),
               ontimeout: () => reject(new Error('GM_download 超时'))
             });
           });
           via = '下载器';
-        } catch (e) {
-          via = '';
-        }
-      }
-
-      if (!via && size && size < 80 * 1024 * 1024 && typeof GM_xmlhttpRequest === 'function') {
-        // 小文件走二进制取回，能给出正确文件名
-        try {
-          const buf = await gmBinary(url);
-          saveBlob(buf, name);
-          via = '直取';
         } catch (e) { via = ''; }
       }
 
+      // ③ 最后兜底：交浏览器原生下载（管理器不支持时才走到这里）
       if (!via) {
         saveLink(url, name);
         toast('已发起下载；若没反应，请在地址栏右侧允许本站弹窗/下载');
         via = '浏览器';
       }
-      setStatus(key, { state: 'done', pct: 100, msg: '已提交（' + via + '）' });
+      setStatus(key, { state: 'done', pct: 100, indet: false, msg: '已提交（' + via + '）' });
       render();
     } catch (e) {
-      setStatus(key, { state: 'error', msg: cleanErr(e) });
+      setStatus(key, { state: 'error', pct: 0, indet: false, msg: cleanErr(e) });
     }
   }
 
@@ -2674,6 +2810,14 @@
     --paper: #f7f2e7; --paper-2: #fbf7ef; --line: #d9cdb3; --line-soft: #e9dfc9;
     --ink: #2e2a24; --ink-2: #6d6353; --ink-3: #9a8f7b;
     --zhu: #a63a2f; --zhu-soft: #f3e3de; --jin: #96783f; --dai: #3c5a63; --cui: #4a6b4f;
+    /* 按钮用的纸墨记号：纸面渐变两端、金线、朱印深色与压印阴影 */
+    --paper-hi: #fdfaf3; --paper-lo: #f3ead6;
+    --jin-line: #c8ad7f;
+    --zhu-deep: #8e2f26; --zhu-hi: #b2453a;
+    --seal-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 1px 1px rgba(70, 52, 26, .07);
+    --seal-shadow-on: inset 0 1px 0 rgba(255, 240, 225, .28), 0 1px 3px rgba(120, 38, 30, .26);
+    --seal-press: inset 0 2px 4px rgba(70, 52, 26, .18);
+    --song: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif;
     position: fixed; right: 18px; bottom: 86px; width: 396px;
     background: var(--paper); color: var(--ink);
     border: 1px solid var(--line); border-radius: 5px;
@@ -2681,7 +2825,7 @@
     font-size: 13px; line-height: 1.55; overflow: hidden; z-index: 2147483000;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   }
-  .head { display: flex; align-items: center; gap: 9px; padding: 9px 12px 8px; cursor: move; user-select: none; border-bottom: 1px solid var(--line); }
+  .head { display: flex; align-items: center; gap: 8px; padding: 9px 12px 8px; cursor: move; user-select: none; border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
   .seal {
     width: 22px; height: 22px; flex: none; background: #fff; color: #fdf6e8;
     border-radius: 2px; display: flex; align-items: center; justify-content: center;
@@ -2689,16 +2833,62 @@
     font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif; font-size: 12px;
   }
   .seal img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .title { font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif; font-size: 15px; letter-spacing: 2px; }
-  .badge { font-size: 11px; color: var(--zhu); border: 1px solid var(--zhu-soft); background: #fbf0ec; border-radius: 2px; padding: 0 5px; font-variant-numeric: tabular-nums; }
+  /* 标题可窄不可折：面板拉到 320 时宁可口省略号截断，也不能把标题/顶栏按钮挤成竖排 */
+  .title {
+    font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif; font-size: 15px; letter-spacing: 1.5px;
+    flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .head .icon, .head a.icon { flex: none; white-space: nowrap; }
+  /* 面板能被拉到 320px：窄到放不下时收紧内距与字距，保住标题和全部按钮
+   * （页脚不再有第二个「主页」，所以顶栏这个必须一直在）。
+   * 容器查询盯的是面板自身宽度，不是视口宽度——脚本挂在任何页面都成立。 */
+  .panel { container-type: inline-size; }
+  @container (max-width: 352px) {
+    .head { gap: 5px; padding: 8px 10px; }
+    .head .title { letter-spacing: 0; font-size: 14px; }
+    .head .icon { padding: 4px 3px; letter-spacing: 0; }
+  }
+  .badge { flex: none; font-size: 11px; color: var(--zhu); border: 1px solid var(--zhu-soft); background: #fbf0ec; border-radius: 2px; padding: 0 5px; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1 1 auto; }
-  .icon { border: 0; background: transparent; color: var(--ink-2); font-size: 12px; line-height: 1; padding: 4px 5px; border-radius: 2px; cursor: pointer; letter-spacing: 1px; }
-  .icon:hover { background: #efe7d4; color: var(--zhu); }
-  .icon:disabled { opacity: .4; cursor: default; background: transparent; color: var(--ink-2); }
-  .icon#updateBtn.is-new { background: var(--zhu); color: #fdf6e8; border-radius: 2px; }
-  .icon#updateBtn.is-checking { color: var(--ink3); }
+  /* 顶栏图标按钮：宋体字 + 一枚淡纸签（凸起靠 inset 阴影，不占宽度），
+   * hover 金线描边转朱红，按下压印回弹 */
+  .icon {
+    border: 0; color: var(--ink-2); font-size: 12px; line-height: 1; padding: 4px 4px; border-radius: 3px;
+    cursor: pointer; letter-spacing: 1px; font-family: var(--song);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .74), rgba(255, 255, 255, .22));
+    box-shadow: inset 0 0 0 1px rgba(217, 205, 179, .62), inset 0 1px 0 rgba(255, 255, 255, .92), 0 1px 1px rgba(70, 52, 26, .05);
+    transition: background .15s, color .15s, box-shadow .15s, transform .06s;
+  }
+  .icon:hover {
+    color: var(--zhu);
+    background: linear-gradient(180deg, #fffdf7, #f6eeda);
+    box-shadow: inset 0 0 0 1px var(--jin-line), inset 0 1px 0 #fff, 0 2px 4px rgba(70, 52, 26, .09);
+  }
+  .icon:active { transform: translateY(1px); box-shadow: inset 0 0 0 1px rgba(200, 173, 127, .8), var(--seal-press); }
+  .icon:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(166, 58, 47, .3); }
+  .icon:disabled {
+    opacity: .42; cursor: default; color: var(--ink-3); transform: none;
+    background: linear-gradient(180deg, #f6f1e4, #efe7d5);
+    box-shadow: inset 0 0 0 1px rgba(217, 205, 179, .6);
+  }
+  /* 主页入口：和其它顶栏按钮一样是一枚纸签文字按钮，不单独用图标/配色区分 */
+  a.icon.home { display: inline-flex; align-items: center; color: var(--ink-2); text-decoration: none; cursor: pointer; }
+  a.icon.home:hover { color: var(--zhu); text-decoration: none; }
+  .icon#updateBtn.is-new {
+    color: #fdf6e8; border-radius: 3px;
+    background: linear-gradient(180deg, var(--zhu-hi), var(--zhu-deep));
+    box-shadow: inset 0 1px 0 rgba(255, 240, 225, .3), 0 0 0 1px rgba(142, 47, 38, .3), 0 1px 3px rgba(120, 38, 30, .26);
+    text-shadow: 0 1px 0 rgba(90, 25, 20, .25);
+  }
+  .icon#updateBtn.is-new:hover { color: #fff8ee; background: linear-gradient(180deg, #bd5044, #a53a2f); }
+  .icon#updateBtn.is-checking { color: var(--ink-3); }
   .tabs { display: flex; gap: 14px; padding: 0 12px; border-bottom: 1px solid var(--line-soft); background: var(--paper-2); }
-  .tab { border: 0; background: transparent; color: var(--ink-2); padding: 7px 1px 6px; cursor: pointer; border-bottom: 2px solid transparent; font-size: 13px; letter-spacing: 1px; }
+  .tab {
+    border: 0; background: transparent; color: var(--ink-2); padding: 7px 1px 6px; cursor: pointer;
+    border-bottom: 2px solid transparent; font-size: 13px; letter-spacing: 1.5px;
+    font-family: var(--song); transition: color .15s, border-color .15s;
+  }
+  .tab:hover { color: var(--zhu); }
   .tab.on { color: var(--zhu); border-bottom-color: var(--zhu); }
   .tab .n { font-size: 11px; color: var(--ink-3); margin-left: 3px; font-variant-numeric: tabular-nums; }
   .upd-mask {
@@ -2709,6 +2899,13 @@
     --paper: #fbf7ef; --paper-2: #fdf9f0; --line: #d9cdb3; --line-soft: #e9dfc9;
     --ink: #2e2a24; --ink2: #6d6353; --ink3: #9a8f7b;
     --zhu: #a63a2f; --zhu-soft: #f3e3de; --dai: #3c5a63; --cui: #4a6b4f; --jin: #96783f;
+    /* 与 .panel 同一套纸墨记号（弹窗里的按钮要长得一样） */
+    --paper-hi: #fdfaf3; --paper-lo: #f3ead6; --jin-line: #c8ad7f;
+    --zhu-deep: #8e2f26; --zhu-hi: #b2453a;
+    --seal-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 1px 1px rgba(70, 52, 26, .07);
+    --seal-shadow-on: inset 0 1px 0 rgba(255, 240, 225, .28), 0 1px 3px rgba(120, 38, 30, .26);
+    --seal-press: inset 0 2px 4px rgba(70, 52, 26, .18);
+    --song: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif;
     font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   .upd-card {
@@ -2720,8 +2917,10 @@
   .upd-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--zhu); }
   .upd-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
   .upd-ico {
-    width: 40px; height: 40px; border-radius: 6px; background: var(--zhu-soft); color: var(--zhu);
-    display: flex; align-items: center; justify-content: center; font-size: 20px; border: 1px solid var(--line);
+    width: 40px; height: 40px; border-radius: 4px; background: var(--zhu-soft); color: var(--zhu);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--song); font-size: 18px; letter-spacing: 0; border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
   }
   .upd-h3 { font-family: var(--font-display); font-size: 17px; color: var(--ink); letter-spacing: 2px; }
   .upd-sub { font-size: 11px; color: var(--ink3); margin-top: 2px; }
@@ -2743,13 +2942,22 @@
   .upd-notes ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--ink2); line-height: 1.7; }
   .upd-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
   .ubtn {
-    padding: 7px 16px; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
-    border-radius: 3px; font-size: 12px; cursor: pointer; font-family: inherit; letter-spacing: 1px;
+    padding: 7px 16px; border: 1px solid var(--line); color: var(--ink);
+    background: linear-gradient(180deg, var(--paper-hi), var(--paper-lo));
+    border-radius: 3px; font-size: 12px; cursor: pointer; font-family: var(--song); letter-spacing: 1px;
+    box-shadow: var(--seal-shadow);
+    transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .06s;
   }
-  .ubtn:hover:not(:disabled) { border-color: var(--zhu); color: var(--zhu); }
-  .ubtn:disabled { opacity: .45; cursor: not-allowed; }
-  .ubtn.primary { background: var(--zhu); border-color: var(--zhu); color: #fdf6e8; }
-  .ubtn.primary:hover:not(:disabled) { background: #8e2f26; color: #fdf6e8; }
+  .ubtn:hover:not(:disabled) { border-color: var(--jin-line); color: var(--zhu); background: linear-gradient(180deg, #fffdf7, #f7efdd); }
+  .ubtn:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--seal-press); }
+  .ubtn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(166, 58, 47, .3); }
+  .ubtn:disabled { opacity: .42; cursor: not-allowed; box-shadow: none; transform: none; }
+  .ubtn.primary {
+    border-color: var(--zhu-deep); color: #fdf6e8;
+    background: linear-gradient(180deg, var(--zhu-hi), var(--zhu-deep));
+    box-shadow: var(--seal-shadow-on); text-shadow: 0 1px 0 rgba(90, 25, 20, .22);
+  }
+  .ubtn.primary:hover:not(:disabled) { border-color: #7d271f; background: linear-gradient(180deg, #bd5044, #a53a2f); color: #fff8ee; }
 
   .notice {
     border-bottom: 1px solid var(--line-soft); background: #fbf3e0; overflow: hidden;
@@ -2776,21 +2984,78 @@
 
   .toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
   .check { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); cursor: pointer; }
-  .check input { width: 13px; height: 13px; accent-color: var(--zhu); cursor: pointer; margin: 0; }
-  .hint { color: var(--ink-3); font-size: 12px; }
-  .btn {
-    border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
-    border-radius: 3px; padding: 3px 9px; font-size: 12px; cursor: pointer; line-height: 18px; white-space: nowrap;
-    font-family: inherit;
+  /* 勾选也做成小方印：白宣底 + 金线，选中盖朱红印、留一道米色对勾 */
+  .check input, .row .sel {
+    -webkit-appearance: none; appearance: none;
+    width: 13px; height: 13px; margin: 0; cursor: pointer; position: relative;
+    border: 1px solid var(--jin-line); border-radius: 2px;
+    background: #fffdf6; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85);
+    transition: background .12s, border-color .12s, box-shadow .12s;
   }
-  .btn:hover { border-color: var(--zhu); color: var(--zhu); }
-  .btn.primary { background: var(--zhu); border-color: var(--zhu); color: #fdf6e8; }
-  .btn.primary:hover { background: #8e2f26; color: #fdf6e8; }
-  .btn:disabled { opacity: .45; cursor: not-allowed; }
-  .btn.mini { padding: 1px 5px; font-size: 11px; color: var(--ink-2); border-color: var(--line-soft); }
+  .check input:hover, .row .sel:hover { border-color: var(--zhu); }
+  .check input:checked, .row .sel:checked {
+    background: linear-gradient(180deg, var(--zhu-hi), var(--zhu-deep));
+    border-color: var(--zhu-deep); box-shadow: var(--seal-shadow-on);
+  }
+  .check input:checked::after, .row .sel:checked::after {
+    content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 8px;
+    border-right: 1.8px solid #fdf6e8; border-bottom: 1.8px solid #fdf6e8;
+    transform: rotate(42deg);
+  }
+  .check input:focus-visible, .row .sel:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(166, 58, 47, .3); }
+  .hint { color: var(--ink-3); font-size: 12px; }
+  /* 主按钮：宣纸起凸的次按钮 / 朱印质感的主按钮，按下有压印回弹 */
+  .btn {
+    border: 1px solid var(--line); color: var(--ink);
+    background: linear-gradient(180deg, var(--paper-hi), var(--paper-lo));
+    border-radius: 3px; padding: 3px 10px; font-size: 12px; cursor: pointer; line-height: 18px; white-space: nowrap;
+    font-family: var(--song); letter-spacing: .5px;
+    box-shadow: var(--seal-shadow);
+    transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .06s;
+  }
+  .btn:hover { border-color: var(--jin-line); color: var(--zhu); background: linear-gradient(180deg, #fffdf7, #f7efdd); }
+  .btn:active { transform: translateY(1px); box-shadow: var(--seal-press); }
+  .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(166, 58, 47, .3); }
+  .btn.primary {
+    border-color: var(--zhu-deep); color: #fdf6e8;
+    background: linear-gradient(180deg, var(--zhu-hi), var(--zhu-deep));
+    box-shadow: var(--seal-shadow-on);
+    text-shadow: 0 1px 0 rgba(90, 25, 20, .22);
+  }
+  .btn.primary:hover { border-color: #7d271f; color: #fff8ee; background: linear-gradient(180deg, #bd5044, #a53a2f); }
+  .btn.primary:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(80, 20, 15, .35); }
+  .btn:disabled {
+    opacity: .42; cursor: not-allowed; box-shadow: none; transform: none;
+    background: linear-gradient(180deg, #f6f1e4, #efe7d5); color: var(--ink-3);
+  }
+  .btn:disabled:hover { border-color: var(--line); color: var(--ink-3); }
+  .btn.mini {
+    padding: 1px 6px; font-size: 11px; color: var(--ink-2); border-color: var(--line-soft);
+    background: linear-gradient(180deg, #fdfaf3, #f6efe0); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
+    letter-spacing: .5px; font-family: inherit;
+  }
+  .btn.mini:hover { color: var(--zhu); border-color: var(--jin-line); }
+  /* 行内「下载」：朱红描边的小印，比主按钮轻一档，但一眼看得出是可点的动作 */
+  .btn.act { color: var(--zhu); border-color: rgba(166, 58, 47, .42); }
+  .btn.act:hover { color: var(--zhu-deep); border-color: var(--zhu); background: linear-gradient(180deg, #fdf4f1, #f7e6e1); }
   .filters { display: flex; gap: 5px; padding: 0 12px 8px; flex-wrap: wrap; }
-  .chip { border: 1px solid var(--line); background: var(--paper-2); color: var(--ink-2); border-radius: 2px; padding: 0 7px; font-size: 12px; cursor: pointer; line-height: 19px; letter-spacing: .5px; }
-  .chip.on { border-color: var(--zhu); background: var(--zhu); color: #fdf6e8; }
+  /* 筛选纸签：未选是压在纸上的小签，选中是盖上去的朱印。
+   * 字体用面板黑体——这排混着 PDF / PPT / Word 拉丁字母，宋体小字会把拉丁字压得发虚 */
+  .chip {
+    border: 1px solid var(--line); color: var(--ink-2); border-radius: 2px; padding: 0 8px;
+    font-size: 12px; cursor: pointer; line-height: 19px; letter-spacing: .5px; font-family: inherit;
+    background: linear-gradient(180deg, var(--paper-hi), var(--paper-lo));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8);
+    transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .06s;
+  }
+  .chip:hover { border-color: var(--jin-line); color: var(--zhu); }
+  .chip:active { transform: translateY(1px); }
+  .chip:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(166, 58, 47, .3); }
+  .chip.on {
+    border-color: var(--zhu-deep); color: #fdf6e8;
+    background: linear-gradient(180deg, var(--zhu-hi), var(--zhu-deep));
+    box-shadow: var(--seal-shadow-on);
+  }
   .list { max-height: 44vh; overflow-y: auto; border-top: 1px solid var(--line-soft); }
   .sect {
     position: sticky; top: 0; z-index: 2;
@@ -2839,22 +3104,35 @@
   .t-paper { color: #8a5a2b; background: #f5ebdf; }
   .meta { flex: 1 1 auto; min-width: 0; }
   .name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
-  .sub { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); margin-top: 1px; }
+  /* 一行到底：状态带速度后会变长，允许截断但不许折行——折行会把「128 MB」拆成两行、行高乱跳 */
+  .sub { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); margin-top: 1px; flex-wrap: nowrap; overflow: hidden; }
+  .sub > span { flex: 0 0 auto; white-space: nowrap; }
+  .sub .stt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .sub .pt { color: #b3a68d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 132px; }
   .st-done { color: var(--cui); }
   .st-run { color: var(--zhu); }
   .st-err { color: #8c2f24; }
   .prog { height: 2px; background: #e6dbc4; margin-top: 4px; overflow: hidden; }
   .prog i { display: block; height: 100%; width: 0; background: var(--zhu); transition: width .18s linear; }
+  /* 拿不到总大小时不糊假百分比：跑马灯式的不确定进度条，说明「在动、在下」 */
+  .prog.indet i { width: 38%; animation: cxdl-prog-run 1.25s cubic-bezier(.45,0,.55,1) infinite; transition: none; }
+  @keyframes cxdl-prog-run { 0% { transform: translateX(-100%); } 100% { transform: translateX(275%); } }
   .act-group { flex: none; display: flex; align-items: center; gap: 4px; }
   .foot { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #f1ead9; color: var(--ink-3); font-size: 12px; border-top: 1px solid var(--line); }
-  .linkbtn { border: 0; background: transparent; color: var(--zhu); font-size: 12px; cursor: pointer; padding: 0; white-space: nowrap; }
+  /* 页脚文字按钮：宋体小字 + 一条淡淡的朱红细线，hover 线变实 */
+  .linkbtn {
+    border: 0; background: transparent; color: var(--zhu); font-size: 12px; cursor: pointer;
+    padding: 0 0 1px; white-space: nowrap; font-family: var(--song); letter-spacing: .5px;
+    line-height: 1.3; border-bottom: 1px solid rgba(166, 58, 47, .26);
+    transition: color .15s, border-color .15s;
+  }
   .linkbtn.ver {
     flex: none; color: var(--ink-3); font-size: 11px; letter-spacing: .3px;
-    font-variant-numeric: tabular-nums; padding-left: 2px;
+    font-variant-numeric: tabular-nums; padding-left: 2px; border-bottom-color: transparent;
   }
-  .linkbtn.ver:hover { color: var(--zhu); }
-  .linkbtn:hover { text-decoration: underline; }
+  .linkbtn.ver:hover { color: var(--zhu); border-bottom-color: rgba(166, 58, 47, .5); }
+  .linkbtn:hover { color: var(--zhu-deep); border-bottom-color: rgba(142, 47, 38, .8); text-decoration: none; }
+  .linkbtn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(166, 58, 47, .28); }
   .empty { padding: 26px 18px; text-align: center; color: var(--ink-3); font-size: 12px; line-height: 1.9; letter-spacing: .5px; }
   .toast {
     position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%);
@@ -2881,14 +3159,19 @@
     border-right: 1px solid #b3a68d; border-bottom: 1px solid #b3a68d; pointer-events: none;
   }
   .panel.sized .rs-se::after { border-color: var(--zhu); }
+  /* 悬浮「资源」章：朱印 + 内双线，像盖在页面角落的一方印 */
   .fab {
     position: fixed; right: 18px; bottom: 86px; z-index: 2147483000;
-    border: 1px solid var(--line, #d9cdb3); background: #a63a2f; color: #fdf6e8;
-    border-radius: 3px; padding: 7px 13px; font-size: 13px; cursor: pointer; letter-spacing: 2px;
-    box-shadow: 0 4px 14px rgba(66, 48, 20, .18), inset 0 0 0 1px rgba(253, 246, 232, .5);
-    font-family: "Songti SC", "STSong", "SimSun", serif;
+    border: 1px solid #7d271f; color: #fdf6e8;
+    background: linear-gradient(180deg, var(--zhu-hi, #b2453a), var(--zhu-deep, #8e2f26));
+    border-radius: 3px; padding: 7px 13px; font-size: 13px; cursor: pointer; letter-spacing: 3px;
+    box-shadow: 0 4px 14px rgba(120, 38, 30, .28), inset 0 0 0 1px rgba(253, 246, 232, .45), inset 0 1px 0 rgba(255, 255, 255, .22);
+    font-family: var(--song, "Songti SC", "STSong", "SimSun", serif);
+    transition: background .15s, box-shadow .15s, transform .06s;
   }
-  .fab:hover { background: #8e2f26; }
+  .fab:hover { background: linear-gradient(180deg, #bd5044, #a53a2f); }
+  .fab:active { transform: translateY(1px); box-shadow: 0 2px 8px rgba(120, 38, 30, .3), inset 0 0 0 1px rgba(253, 246, 232, .35); }
+  .fab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(166, 58, 47, .35); }
 `;
   const HTML = `
   <div class="panel">
@@ -2897,7 +3180,8 @@
       <span class="title">课程资源</span>
       <span class="badge" id="count">0</span>
       <span class="spacer"></span>
-      <button class="icon" id="updateBtn" title="检查更新">↻ 更新</button>
+      <a class="icon home" id="homeLink" href="http://fieldlu.top/" target="_blank" rel="noopener noreferrer" title="脚本主页 · fieldlu.top" aria-label="打开脚本主页 fieldlu.top">主页</a>
+      <button class="icon" id="updateBtn" title="检查更新">更新</button>
       <button class="icon" id="scan" title="扫描整门课程">扫描</button>
       <button class="icon" id="refresh" title="重新读取当前页面上已加载的资源">重读</button>
       <button class="icon" id="collapse" title="收起">&#8211;</button>
@@ -2980,7 +3264,7 @@
     switch (st.state) {
       case 'resolving': return [st.msg || '解析中…', 'st-run'];
       case 'queued': return ['排队中', ''];
-      case 'downloading': return ['下载中 ' + (st.pct || 0) + '%' + (st.msg ? ' · ' + st.msg : ''), 'st-run'];
+      case 'downloading': return [(st.indet ? '下载中' : '下载中 ' + (st.pct || 0) + '%') + (st.msg ? ' · ' + st.msg : ''), 'st-run'];
       case 'done': return [st.msg || '已完成', 'st-done'];
       case 'error': return ['失败：' + (st.msg || ''), 'st-err'];
       case 'needpreview': return ['需先打开预览', 'st-err'];
@@ -3237,9 +3521,8 @@
       if (st.state === 'downloading') {
         const prog = document.createElement('div');
         prog.className = 'prog';
-        const bar = document.createElement('i');
-        bar.style.width = (st.pct || 0) + '%';
-        prog.appendChild(bar);
+        prog.appendChild(document.createElement('i'));
+        paintProgBar(prog, st);
         meta.appendChild(prog);
       }
 
@@ -3285,6 +3568,14 @@
       return row;
   }
 
+  // 进度条统一入口：indet 时不写内联宽度，交给 CSS 的跑马灯（否则内联 0% 会盖掉动画）
+  function paintProgBar(prog, st) {
+    if (!prog || !prog.firstChild) return;
+    prog.classList.toggle('indet', !!st.indet);
+    if (st.indet) prog.firstChild.style.removeProperty('width');
+    else prog.firstChild.style.width = (st.pct || 0) + '%';
+  }
+
   function paintRow(key, st) {
     const ref = rowEls.get(key);
     if (!ref) return;
@@ -3302,7 +3593,7 @@
         prog.appendChild(document.createElement('i'));
         ref.row.querySelector('.meta').appendChild(prog);
       }
-      prog.firstChild.style.width = (st.pct || 0) + '%';
+      paintProgBar(prog, st);
     } else if (prog) { prog.remove(); }
   }
 
@@ -3319,7 +3610,14 @@
     // 队列优先：扫描完成后底栏不该一直糊着「扫描完成」，把下载进度吞掉
     let text;
     if (ui.scanning) text = scanState.label || '扫描中…';
-    else if (total > 0) text = '队列 ' + total + ' 项进行中';
+    else if (total > 0) {
+      // 顺带把当前下载项的百分比带到页脚，面板收起时也知道下到哪了
+      let curPct = -1;
+      statusMap.forEach((st) => {
+        if (st.state === 'downloading' && !st.indet && (st.pct || 0) > curPct) curPct = st.pct || 0;
+      });
+      text = '队列 ' + total + ' 项进行中' + (curPct >= 0 ? ' · 当前 ' + curPct + '%' : '');
+    }
     else if (scanState.done) text = scanState.label;
     else text = '空闲';
     $('#queueInfo').textContent = text;
@@ -3333,8 +3631,14 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.5 已发布 · 资源与题目全量采集（版本号冻结于此）',
+      title: '📢 v1.0.0.6 已发布 · 视频进度实时刷新 + 按钮重做',
       items: [
+        '修复：视频下载进度条一直停在 0%——原来走 GM_download 提交给下载器，管理器不回报进度，界面只能干等到「已提交」。现在改成分块（Range）直取，边下边把「已到手 / 总大小 · 速度」推给进度条，百分比是真实字节数算出来的',
+        '下载链路不变味：直取不成才退回下载器（带 onprogress），再不行仍交浏览器原生下载；每一步失败都会自动降级，不会因为拿进度把下载搞挂',
+        '拿不到总大小时不再假装 0%：进度条改走跑马灯，状态写「已接收 x MB」，等总量到手立刻切回百分比',
+        '新增：顶栏「主页」文字按钮直达作者主页 fieldlu.top（与其它按钮同款纸签，页脚不再重复放一个）',
+        '按钮重做：顶栏纸签（hover 金线转朱红、按下压印）、朱红渐变主按钮、朱印式勾选框、选中即盖朱印的筛选标签、带细线的页脚文字按钮，更新弹窗与悬浮「资源」章同一套',
+        '页脚顺带显示当前下载项的百分比，面板拉起后也知道下到哪一步',
         '修复：章节任务点里的课件、视频如果在资料区也有同一份，之前会被后扫的资料区覆盖路径，于是「章节 1 总论」这类分组看上去是空的（其实文件在资料 / 课件里）。现在同一份文件保留章节归属，行内标「同见 资料 / 课件」，两边都看得到、但只有一条',
         '修复：缓存里存成 null 的旧值会让读取拿到 null（面板偶发空白），现在一律当没有、回退默认值',
         '修复：同一场随堂练习在「题目」里出现两行（一行「3 11-23」，一行「3 11-23 16:29」）——活动列表接口与页内 DOM 各报一次、旧缓存里还留着按答题页 URL 当 key 的旧条目；现在统一按 activeId 归一，旧缓存载入时也会自动并成一条',
@@ -3435,7 +3739,7 @@
     btn.classList.remove('is-new', 'is-checking');
     if (UPDATE_STATE.isChecking) { btn.classList.add('is-checking'); btn.textContent = '检查中'; }
     else if (UPDATE_STATE.hasNew) { btn.classList.add('is-new'); btn.textContent = '有新版'; }
-    else { btn.textContent = '↻ 更新'; }
+    else { btn.textContent = '更新'; }
     if (updateModal) renderUpdateModal();
   }
 
@@ -3533,7 +3837,7 @@
     box.innerHTML =
       '<div class="upd-card">' +
         '<div class="upd-bar"></div>' +
-        '<div class="upd-head"><div class="upd-ico">↻</div><div><div class="upd-h3">脚本更新</div>' +
+        '<div class="upd-head"><div class="upd-ico">更</div><div><div class="upd-h3">脚本更新</div>' +
         '<div class="upd-sub">读取发布页脚本头的 @version</div></div></div>' +
         '<div class="upd-cards">' +
           '<div class="upd-card2"><div class="upd-lbl">当前版本</div><div class="upd-ver" style="color:var(--dai)">' + VERSION + '</div></div>' +
@@ -3545,7 +3849,7 @@
         (notes.length ? '<div class="upd-notes"><div class="upd-nl">更新内容</div><ul>' +
           notes.map((n) => '<li>' + escapeHtml(n) + '</li>').join('') + '</ul></div>' : '') +
         '<div class="upd-btns">' +
-          '<button class="ubtn" id="upd-check"' + (UPDATE_STATE.isChecking ? ' disabled' : '') + '>' + (UPDATE_STATE.isChecking ? '检查中' : '↻ 重新检查') + '</button>' +
+          '<button class="ubtn" id="upd-check"' + (UPDATE_STATE.isChecking ? ' disabled' : '') + '>' + (UPDATE_STATE.isChecking ? '检查中' : '重新检查') + '</button>' +
           '<button class="ubtn primary" id="upd-open"' + (hasNew ? '' : ' disabled') + '>' + (hasNew ? '打开更新文件' : '已是最新') + '</button>' +
           '<button class="ubtn" id="upd-repo">查看发布页</button>' +
         '</div>' +
@@ -3819,7 +4123,8 @@
       panelEl.style.bottom = 'auto';
     }
     head.addEventListener('mousedown', (e) => {
-      if (e.target.closest('button')) return;
+      // 按钮和链接都不该带着面板一起拖（链接还要能正常跳转）
+      if (e.target.closest('button, a')) return;
       dragging = true;
       const r = panelEl.getBoundingClientRect();
       sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
