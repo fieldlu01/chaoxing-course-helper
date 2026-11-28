@@ -2,7 +2,6 @@
   "title": "📢 v1.0.0.6 11月29日 · 视频进度条实时刷新 + 面板按钮重做",
   "items": [
     "🎓 安装 / 更新: https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
-    "🏠 新增：顶栏「主页」文字按钮，直达作者主页 http://fieldlu.top/",
     "🎨 面板按钮全部重做：纸签次按钮、朱印主按钮、方形勾选、纸签筛选，hover/按下都有回弹"
   ],
   "version": "1.0.0.6",
