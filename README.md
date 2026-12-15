@@ -2,7 +2,7 @@
 
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.1.0.0-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
@@ -66,7 +66,7 @@
   - 章节测验：`1 改革开放拉开大幕` 下的 `课前测验1` / `课后练习1`
   - 题目：`作业` / `考试` / `随堂练习`
 - **名称**：点工具栏「位置」切换为按文件名平铺排序。
-- 每一层标题都可点击折叠/展开，标题栏吸顶，右侧数字是该层含子层后的总条目数；底部「全折叠 / 全展开」一键处理。
+- 每一层标题都可点击折叠/展开，标题栏吸顶，右侧数字是该层含子层后的总条目数；底部「全部折叠 / 全部展开」一键处理。
 
 ## 导出为 Word（DOCX）
 
@@ -183,9 +183,9 @@
 
 ## 开源协议
 
-本项目基于 **GNU General Public License v3.0** 发布，全文见 [LICENSE](LICENSE)。
+本项目基于 **GNU Affero General Public License v3.0** 发布，全文见 [LICENSE](LICENSE)。
 
-你可以自由使用、修改、分发，但衍生作品必须以同样的 GPL-3.0 协议开源，并保留原作者署名。
+请保留原有版权与许可声明。若修改后的程序支持用户通过网络远程交互，须按协议第 13 条向这些用户提供获取相应源代码的途径。
 
 ## 免责声明
 
@@ -200,7 +200,7 @@
 
 ## 1.0.0.7 使用与排查
 
-搜索名称、章节或题目类型后，全选和批量操作仅针对当前筛选结果。切换分类时清空搜索。打赏作者会在新标签页打开爱发电。
+搜索名称、章节或题目类型后，全选和批量操作仅针对当前筛选结果。切换分类时清空搜索。右上角「打赏作者」会在新标签页打开爱发电。
 
 针对 [#IL2SH2](https://gitee.com/fieldlu/chaoxing-course-helper/issues/IL2SH2)，请在题目页勾选「标准答案」。导出后的「标答 3/5」表示 5 道题中识别出 3 道标准答案，和得分无关。若结果页可见而文件缺失，请反馈题型和脱敏后的字段结构，无需提供账号或请求头。
 

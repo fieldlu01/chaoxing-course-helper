@@ -3,9 +3,9 @@
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
 // @version      1.1.0.0
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
-// @license      GPL-3.0
+// @license      AGPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
-// @copyright    2026 WorkBuddy (GPL-3.0)
+// @copyright    2026 WorkBuddy (AGPL-3.0)
 // @author       WorkBuddy
 // @homepageURL  https://gitee.com/fieldlu/chaoxing-course-helper
 // @supportURL   https://gitee.com/fieldlu/chaoxing-course-helper/issues
@@ -486,7 +486,7 @@
     const added = docs.size + videos.size + papers.size - before;
     if (added > 0) {
       render();
-      setScanLabel('已从当前页面补到 ' + added + ' 项', scanState.finished, scanState.total);
+      setScanLabel('本页新增 ' + added + ' 项', scanState.finished, scanState.total);
     }
     return added;
   }
@@ -1128,7 +1128,7 @@
       if (!dataStat.files) {
         // 资料区没读到内容时给个明确提示，别让人以为课程本来就没资源
         doneMsg += ' · 资料区 0 项';
-        try { toast('资料区没读到内容，可打开「资料」标签页后再扫一次', 'warn'); } catch (e) { /* 忽略 */ }
+        try { toast('未读取到资料，请打开「资料」后重新扫描', 'warn'); } catch (e) { /* 忽略 */ }
       }
       if (c.oldCourse && !docs.size && !videos.size) {
         doneMsg = '旧版课程未发现可下载附件 · 打开章节学习页可自动收录';
@@ -2487,7 +2487,7 @@
       // ③ 最后兜底：交浏览器原生下载（管理器不支持时才走到这里）
       if (!via) {
         saveLink(url, name);
-        toast('已发起下载；若没反应，请在地址栏右侧允许本站弹窗/下载');
+        toast('已发起下载；如未开始，请允许本站弹窗和下载');
         via = '浏览器';
       }
       setStatus(key, { state: 'done', pct: 100, indet: false, msg: '已提交（' + via + '）' });
@@ -2748,7 +2748,7 @@
       paintRow(k, statusMap.get(k));
       queue.push({key:k, settings:papers.has(k) ? exportSettings() : undefined});
     });
-    if (!added) toast('已跳过正在处理或已完成的资源');
+    if (!added) toast('任务已在队列中或已完成');
     else if (keys.length > 1) toast('加入队列 ' + added + ' 项' + (added < keys.length ? ' · 跳过 ' + (keys.length-added) + ' 项' : ''));
     pump();
   }
@@ -3228,7 +3228,7 @@
     .panel .chip {padding:5px}
     .panel .btn,.panel .btn.primary {padding:6px}
     .panel .section .sect .st {font-size:13px}
-    #selHint {max-width:75px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+    #selHint .sizeHint {display:none}
   }
   @media (max-height:570px) {.panel .head {padding-bottom:14px}.panel .list {min-height:95px}.panel {overflow:auto}}
 
@@ -3237,6 +3237,36 @@
   .fab {border-radius:9px;background:#123a3e;border:1px solid #deb675;color:#f9dea3;
     box-shadow:inset 0 0 0 3px #123a3e,inset 0 0 0 4px #bd9b62,0 4px 16px #102e3444;padding:12px 16px;font:bold 15px SimSun,serif}
   @container (min-width:600px) {.panel .head {background:#0b2630}.land {width:540px;left:auto;right:0;mask-image:linear-gradient(90deg,transparent,black 25%)}}
+  .head #xy-support {padding:6px 9px;font:600 12px/1.3 "Microsoft YaHei",sans-serif;flex:none}
+  .panel .head {flex-wrap:nowrap;gap:5px}
+  .panel .foot {gap:7px;position:sticky;bottom:0;z-index:4}
+  .panel .foot button {flex:none;white-space:nowrap}
+  .panel .foot.show-feedback #queueInfo {display:none}
+  .panel .foot.show-feedback #foldFeedback {display:inline;color:#174c43;font-weight:600;white-space:nowrap}
+  #foldFeedback {display:none}
+  #selHint {min-width:0}
+  .panel .toast {z-index:10;white-space:normal;overflow-wrap:anywhere;width:max-content;text-align:center;border-radius:7px;background:#163f3e;color:#fff7de}
+  .panel .notice-head .ndate {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  @container (max-width:460px) {
+    .panel .head {gap:3px;padding-inline:9px}
+    .panel .head .title {font-size:17px;letter-spacing:1px}
+    .head .badge {display:none}
+    .panel .head .icon {padding:5px 3px;font-size:12px}
+    .head #xy-support {padding:6px}
+    .panel .head #scan {padding:5px}
+  }
+  @container (max-width:373px) {
+    .panel .head .seal {display:none}
+    .panel .head .title {font-size:15px;letter-spacing:0}
+    .panel .head {gap:2px;padding-inline:6px}
+    .panel .head .icon {padding-inline:2px;letter-spacing:0}
+    .head #xy-support {padding:5px}
+    .panel .foot {gap:5px;padding-inline:8px}
+    .panel .foot.show-feedback #verBtn {display:none}
+    .panel .filters {gap:4px}
+    .panel .filters select {padding:5px 2px}
+    .panel .filters .chip {padding:5px 4px}
+  }
   .fab:hover { background: linear-gradient(180deg, #bd5044, #a53a2f); }
   .fab:active { transform: translateY(1px); box-shadow: 0 2px 8px rgba(120, 38, 30, .3), inset 0 0 0 1px rgba(253, 246, 232, .35); }
   .fab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(166, 58, 47, .35); }
@@ -3308,7 +3338,8 @@
       <a class="icon home" id="homeLink" href="http://fieldlu.top/" target="_blank" rel="noopener noreferrer" title="脚本主页 · fieldlu.top" aria-label="打开脚本主页 fieldlu.top">主页</a>
       <button class="icon" id="updateBtn" title="检查更新">更新</button>
       <button class="icon" id="scan" title="扫描整门课程">扫描</button>
-      <button class="icon" id="refresh" title="重新读取当前页面上已加载的资源">重读</button>
+      <button class="icon" id="refresh" title="重新读取当前页面上已加载的资源">刷新</button>
+      <a id="xy-support" class="xy-seg-item" href="https://ifdian.net/order/create?user_id=6b228f64179c11f197c25254001e7c00&amp;remark=&amp;affiliate_code=" target="_blank" rel="noopener noreferrer" title="在爱发电打赏作者（新窗口打开）">打赏作者</a>
       <button class="icon" id="collapse" title="收起">&#8211;</button>
     </div>
     <div class="tabs" id="tabs">
@@ -3318,9 +3349,8 @@
     </div>
     <div class="finder">
       <svg class="glass" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-      <input id="search" type="search" placeholder="搜索资源、章节或题目类型" aria-label="搜索当前分类">
+      <input id="search" type="search" placeholder="搜索名称、章节或题型" aria-label="搜索当前分类">
       <span id="matches" aria-live="polite"></span>
-      <a id="xy-support" class="xy-seg-item" href="https://ifdian.net/order/create?user_id=6b228f64179c11f197c25254001e7c00&amp;remark=&amp;affiliate_code=" target="_blank" rel="noopener noreferrer" title="在爱发电打赏作者（新窗口打开）">打赏作者</a>
     </div>
     <div class="filters" id="filters">
       <button class="chip on" data-f="all">全部</button>
@@ -3334,14 +3364,14 @@
       <label class="check"><input type="checkbox" id="selAll"><span>全选</span></label>
       <span class="hint" id="selHint">已选 0 项</span>
       <span class="spacer"></span>
-      <button class="btn" id="groupBy" title="按课程单元排序 / 按名称排序">位置</button>
+      <button class="btn" id="groupBy" title="按课程单元排序 / 按名称排序">按章节</button>
       <button class="btn primary" id="batch">批量下载</button>
     </div>
     <div class="notice" id="noticeBox">
       <div class="notice-head" id="noticeToggle" role="button" tabindex="0" aria-expanded="false">
         <span class="nseal">告</span>
         <span class="ntitle">公告</span>
-        <span class="ndate" id="noticeDate">整章下载 · 队列管理 · 双格式导出</span>
+        <span class="ndate" id="noticeDate">整章下载 · 题目导出</span>
         <span class="arrow" id="noticeArrow">▾</span>
       </div>
       <div class="notice-content" id="notice-content" style="display:none;"></div>
@@ -3349,18 +3379,19 @@
     <div class="list" id="list"></div>
     <div class="tasks" hidden>
       <span id="taskLabel" role="status"></span><span class="spacer"></span>
-      <button class="linkbtn" id="pause" title="暂停派发，进行中的任务将继续">暂停排队</button>
+      <button class="linkbtn" id="pause" title="暂停派发，进行中的任务将继续">暂停队列</button>
       <button class="linkbtn" id="retry" title="重试三个分类中的失败任务">重试失败</button>
     </div>
     <div class="foot">
-      <span id="queueInfo">空闲</span>
+      <span id="queueInfo">就绪</span>
+      <span id="foldFeedback" role="status" aria-live="polite"></span>
       <span class="spacer"></span>
-      <button class="linkbtn" id="foldAll">全折叠</button>
+      <button class="linkbtn" id="foldAll">全部折叠</button>
       <button class="linkbtn" id="cancel" style="display:none">取消队列</button>
-      <button class="linkbtn" id="clear">清理记录</button>
+      <button class="linkbtn" id="clear">清空记录</button>
       <button class="linkbtn ver" id="verBtn" title="当前版本 · 点此检查更新"></button>
     </div>
-    <div class="toast" id="toast"></div>
+    <div class="toast" id="toast" role="status"></div>
   </div>
   <button class="fab" id="fab" style="display:none">资源</button>`;
 
@@ -3512,7 +3543,8 @@
       const format = document.createElement('select');
       format.setAttribute('aria-label','导出格式');
       format.add(new Option('Word','docx'));
-      format.add(new Option('Markdown','md'));
+      format.add(new Option('MD','md'));
+      format.title = '导出格式：Word 或 Markdown（MD）';
       format.value = ui.format;
       format.onchange = () => { ui.format = format.value; store.set('format', ui.format); };
       box.appendChild(format);
@@ -3541,7 +3573,7 @@
     $('#n-papers').textContent = papers.size;
     $('#count').textContent = String(docs.size + videos.size + papers.size);
     renderFilters();
-    $('#groupBy').textContent = ui.groupBy === 'place' ? '位置' : '名称';
+    $('#groupBy').textContent = ui.groupBy === 'place' ? '按章节' : '按名称';
     shadow.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.t === ui.tab));
     renderList();
     updateFoot();
@@ -3558,15 +3590,15 @@
       const div = document.createElement('div');
       div.className = 'empty';
       if (search.value.trim()) {
-        div.textContent = '无匹配资源，清空搜索或切换分类';
+        div.textContent = '未找到匹配项，可更换关键词';
       } else if (ui.tab === 'docs' && ui.filter !== 'all') {
-        div.innerHTML = '当前筛选没有匹配资源<br>点「全部」看看其他类型';
+        div.innerHTML = '暂无此类资源<br>选择「全部」查看其他类型';
       } else if (ui.tab === 'papers') {
-        div.innerHTML = '暂无题目记录<br>点击右上角「扫描」读取章节测验、作业与考试';
+        div.innerHTML = '暂无题目<br>点击「扫描」查找测验、作业和考试';
       } else if (ui.tab === 'videos') {
-        div.innerHTML = '暂无视频<br>本章节没有视频任务点，或还没扫描';
+        div.innerHTML = '暂无视频<br>点击「扫描」查找课程视频';
       } else {
-        div.innerHTML = '暂未发现资源<br>点击右上角「扫描」读取整门课程';
+        div.innerHTML = '暂无资源<br>点击「扫描」查找课程资料';
       }
       listEl.appendChild(div);
       updateCounters();
@@ -3585,7 +3617,7 @@
     }
 
     const rows = flattenTree(buildTree(items));
-    $('#foldAll').textContent = rows.some(r => r.folded) ? '全展开' : '全折叠';
+    $('#foldAll').textContent = rows.some(r => r.folded) ? '全部展开' : '全部折叠';
     rows.forEach((r) => {
       if (r.type === 'item') { frag.appendChild(buildRow(r.item)); return; }
       const head = document.createElement('div');
@@ -3783,7 +3815,14 @@
     const picked = items.filter(it => ui.selected.has(it.key));
     const n = picked.length;
     const size = picked.reduce((sum,it) => sum + (Number(it.size) || 0),0);
-    $('#selHint').textContent = '已选 ' + n + ' 项' + (size && picked.every(it => +it.size > 0) ? ' · ' + fmtSize(size) : '');
+    const summary = '已选 ' + n + ' 项';
+    const totalSize = size && picked.every(it => +it.size > 0) ? ' · ' + fmtSize(size) : '';
+    $('#selHint').title = summary + totalSize;
+    $('#selHint').textContent = summary;
+    const sizeHint = document.createElement('span');
+    sizeHint.className = 'sizeHint';
+    sizeHint.textContent = totalSize;
+    $('#selHint').appendChild(sizeHint);
     $('#selAll').checked = n > 0 && n === items.length;
     $('#selAll').indeterminate = n > 0 && n < items.length;
     $('#batch').textContent = ui.tab === 'papers' ? '导出所选' : '批量下载';
@@ -3807,15 +3846,15 @@
       text = '队列 ' + total + ' 项进行中' + (curPct >= 0 ? ' · 当前 ' + curPct + '%' : '');
     }
     else if (scanState.done) text = scanState.label;
-    else text = '空闲';
-    $('#queueInfo').textContent = text;
+    else text = '就绪';
+    $('#queueInfo').textContent = scanState.done && !ui.scanning && !total && text.startsWith('扫描完成') ? '扫描完成' : text;
     $('#queueInfo').title = text;
     const failed = failedKeys().length;
     $('.tasks').hidden = !(failed || queue.length);
     $('#taskLabel').textContent = (paused ? '已暂停 · ' : '') + '等待 ' + queue.length + ' · 失败 ' + failed;
     $('#retry').hidden = !failed;
     $('#pause').hidden = !queue.length;
-    $('#pause').textContent = paused ? '继续排队' : '暂停排队';
+    $('#pause').textContent = paused ? '继续队列' : '暂停队列';
     $('#cancel').style.display = queue.length ? 'inline' : 'none';
   }
 
@@ -3853,9 +3892,9 @@
   function renderNotice(data) {
     const box = $('#notice-content');
     if (!box || !data) return;
-    const title = escapeHtml(data.title || '公告');
+    $('#noticeDate').textContent = String(data.title || '').replace(/^📢\s*/, '') || '更新说明';
     const items = (Array.isArray(data.items) ? data.items : []).map((it) => '<li>' + autoLink(String(it)) + '</li>').join('');
-    box.innerHTML = '<div class="nt">' + autoLink(title) + '</div><ul>' + items + '</ul>';
+    box.innerHTML = '<ul>' + items + '</ul>';
     box.style.display = sessionStorage.getItem('cxdl_notice') !== 'open' ? 'none' : 'block';
     const head = $('#noticeToggle');
     head.classList.toggle('closed', box.style.display === 'none');
@@ -3899,7 +3938,7 @@
     if (!btn) return;
     btn.classList.remove('is-new', 'is-checking');
     if (UPDATE_STATE.isChecking) { btn.classList.add('is-checking'); btn.textContent = '检查中'; }
-    else if (UPDATE_STATE.hasNew) { btn.classList.add('is-new'); btn.textContent = '有新版'; }
+    else if (UPDATE_STATE.hasNew) { btn.classList.add('is-new'); btn.textContent = '新版'; }
     else { btn.textContent = '更新'; }
     if (updateModal) renderUpdateModal();
   }
@@ -3962,7 +4001,7 @@
       if (!manual && UPDATE_STATE.hasNew) {
         const key = 'update_notified_' + latest;
         if (store.get(key, null) !== '1') {
-          toast('发现新版本 ' + latest + ' · 点右上角「有新版」更新');
+          toast('发现新版本 ' + latest + ' · 点右上角「新版」更新');
           store.set(key, '1');
         }
       }
@@ -4094,7 +4133,7 @@
 
   async function copyLink(item) {
     try {
-      toast('正在取直链…');
+      toast('正在获取链接…');
       let url = '';
       if (item.kind === 'video') {
         const info = await videoInfo(item.objectid);
@@ -4179,7 +4218,7 @@
   $('#groupBy').addEventListener('click', () => {
     ui.groupBy = ui.groupBy === 'place' ? 'name' : 'place';
     store.set('groupBy', ui.groupBy);
-    $('#groupBy').textContent = ui.groupBy === 'place' ? '位置' : '名称';
+    $('#groupBy').textContent = ui.groupBy === 'place' ? '按章节' : '按名称';
     renderList();
   });
 
@@ -4209,8 +4248,8 @@
     items.forEach((it) => ingest(it, null));
     render();
     const added = docs.size + videos.size + papers.size - before;
-    setScanLabel(added > 0 ? '已从当前页面补到 ' + added + ' 项' : '当前页面没有新资源', scanState.finished, scanState.total);
-    toast(added > 0 ? '补到 ' + added + ' 项' : '当前页面没有新资源');
+    setScanLabel(added > 0 ? '本页新增 ' + added + ' 项' : '本页暂无新增', scanState.finished, scanState.total);
+    toast(added > 0 ? '新增 ' + added + ' 项' : '本页暂无新增');
   });
 
   $('#scan').addEventListener('click', () => {
@@ -4230,18 +4269,27 @@
       }
     });
     render();
-    toast(n ? '已清理 ' + n + ' 条下载记录' : '没有可清理的记录');
+    toast(n ? '已清除 ' + n + ' 条记录' : '暂无记录');
   });
+
+  let foldTimer;
+  function showFoldState(message) {
+    const foot = $('.foot');
+    $('#foldFeedback').textContent = message;
+    foot.classList.add('show-feedback');
+    clearTimeout(foldTimer);
+    foldTimer = setTimeout(() => foot.classList.remove('show-feedback'), 1800);
+  }
 
   $('#foldAll').addEventListener('click', () => {
     const keys = collectGroupKeys(buildTree(visibleItems()), [], ui.tab + ':');
     const foldedCount = keys.filter((k) => foldedGroups().has(k)).length;
     if (foldedCount) {
       keys.forEach((k) => foldedGroups().delete(k));
-      toast('已展开全部目录');
+      showFoldState('已全部展开');
     } else {
       keys.forEach((k) => foldedGroups().add(k));
-      toast('已折叠全部目录');
+      showFoldState('已全部折叠');
     }
     renderList();
   });
