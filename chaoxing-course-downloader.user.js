@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.6
+// @version      1.0.0.7
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -23,7 +23,7 @@
 // @exclude      https://sso.chaoxing.com/*
 // @connect      gitee.com
 // @connect      raw.giteeusercontent.com
-// @require      https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.min.js
+// @require      https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.js
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
 // @grant        GM_getValue
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.6';
+  const VERSION = '1.0.0.7';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -595,6 +595,9 @@
     scanning: false
   };
 
+  if (!ui.exportFields || !['stem','correct','mine','analysis'].some(k => ui.exportFields[k])) {
+    ui.exportFields = { stem: true, correct: true, mine: true, analysis: false };
+  }
   const queue = [];
   let running = 0;
   let seqCounter = 0;
@@ -1709,6 +1712,7 @@
     const u = String(x.url || x.link || '');
     const m = u.match(/[?&]activeId=(\d+)/i);
     if (m) return 'quiz:' + m[1];
+    if (x.source === 'quiz' && /^\d+$/.test(x.activeId)) return 'quiz:' + x.activeId;
     const k = String(x.key || '');
     if (/^quiz:\d+$/.test(k)) return k;
     return '';
@@ -2113,9 +2117,9 @@
     if (docxLoading) return docxLoading;
     docxLoading = (async () => {
       const urls = [
-        'https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.min.js',
-        'https://cdn.jsdelivr.net/npm/docx@7.1.0/build/index.min.js',
-        'https://unpkg.com/docx@7.1.0/build/index.min.js'
+        'https://cdn.jsdmirror.com/npm/docx@7.1.0/build/index.js',
+        'https://cdn.jsdelivr.net/npm/docx@7.1.0/build/index.js',
+        'https://unpkg.com/docx@7.1.0/build/index.js'
       ];
       for (let i = 0; i < urls.length; i++) {
         try { await loadScriptOnce(urls[i]); } catch (e) { continue; }
@@ -2152,7 +2156,7 @@
       if (f.stem && q.stem) {
         kids.push(new Paragraph({ children: [new TextRun({ text: q.stem, size: 22 })] }));
       }
-      (q.options || []).forEach((o) => {
+      (f.stem ? q.options || [] : []).forEach((o) => {
         kids.push(new Paragraph({ children: [new TextRun({ text: o.name + '. ' + o.text, size: 22 })], indent: { left: 260 } }));
       });
       if (f.correct && q.correct) {
@@ -2179,38 +2183,75 @@
   }
 
   // 随堂练习 JSON → 统一题目数组
-  function quizQuestions(json) {
-    const d = (json && (json.data || json)) || {};
-    const list = d.questionList || [];
-    return list.map((q, i) => {
-      const typeName = QUIZ_TYPE[q.type] || ('题型' + q.type);
-      let opts = [];
-      try {
-        const arr = JSON.parse(q.options || '[]');
-        if (Array.isArray(arr)) opts = arr.map((o) => ({ name: o.name || '', text: htmlToText(o.content || o.answer || '') })).filter((o) => o.text);
-      } catch (e) { opts = []; }
-      let correct = htmlToText(q.rightAnswer);
-      if (!correct) {
-        try {
-          const arr = JSON.parse(q.answer || '[]');
-          if (Array.isArray(arr)) correct = arr.map((a) => htmlToText(a.content || a.answer || '')).filter(Boolean).join('、');
-        } catch (e) { /* 忽略 */ }
-      }
-      if (!correct && opts.length === 1) correct = opts[0].text;
-      if (/第\d+空/.test(correct)) {
-        const blanks = [];
-        correct.replace(/第(\d+)空\s*([^第]*)/g, (m, n, v) => { blanks.push(n + ') ' + v.trim()); return ''; });
-        if (blanks.length) correct = blanks.join('；');
-      }
-      const isChoice = /单选|多选|判断/.test(typeName);
+  function quizValue(value) {
+    if (typeof value !== 'string') return value;
+    const raw = value.trim();
+    if (/^(null|undefined)$/i.test(raw)) return '';
+    if (/^[\[{"]/.test(raw)) {
+      try { return JSON.parse(raw); } catch (_) { /* 原文可能以括号开头 */ }
+    }
+    return raw;
+  }
+
+  function quizOptions(raw) {
+    const data = quizValue(raw);
+    const items = Array.isArray(data) ? data : data && typeof data === 'object'
+      ? Object.entries(data).map(([name, content]) => ({ name, content })) : [];
+    return items.map((item, i) => {
+      const o = item && typeof item === 'object' ? item : { content: item };
+      const label = String(o.name ?? o.label ?? '').trim() || String.fromCharCode(65 + i);
       return {
-        no: q.sequence || i + 1,
-        type: typeName + (q.score ? '（' + q.score + ' 分）' : ''),
-        stem: htmlToText(q.content),
-        options: isChoice ? opts.filter((o) => /^[A-Za-z0-9]+$/.test(o.name)) : [],
-        correct,
-        mine: myAnswerText(q, opts),
-        analysis: htmlToText(q.answerAnalysis)
+        name: label.replace(/[.、]$/, ''), text: htmlToText(o.content ?? o.text ?? o.answer),
+        marked: [o.isRight, o.isCorrect, o.correct, o.right].some(v => /^(1|true)$/i.test(String(v)))
+      };
+    }).filter(o => o.text || o.marked);
+  }
+
+  function quizAnswer(value, options, depth = 0) {
+    if (depth > 6) return '';
+    const v = quizValue(value);
+    const read = x => quizAnswer(x, options, depth + 1);
+    if (Array.isArray(v)) return v.map(read).filter(Boolean).join('、');
+    if (v && typeof v === 'object') {
+      if (Array.isArray(v.blankAnswer) && v.blankAnswer.length) {
+        return v.blankAnswer.map((b,i) => (b?.name || i+1) + ') ' + (read(b) || '—')).join('；');
+      }
+      for (const key of ['myoption','rightOption','content','answer','value','text','name']) {
+        const text = read(v[key]);
+        if (text) return text;
+      }
+      return '';
+    }
+    const text = htmlToText(v);
+    if (!text || !options.length) return text;
+    const find = key => options.find(o => o.name.toUpperCase() === key.toUpperCase());
+    const keys = find(text) ? [text] : /^[A-Z]+$/i.test(text) ? [...text] : text.split(/[、,，;；\s]+/);
+    if (!keys.every(find)) return text;
+    return keys.map(k => {
+      const o = find(k);
+      return o.text ? o.name + '. ' + o.text : o.name;
+    }).join('、');
+  }
+
+  function quizQuestions(json) {
+    const d = quizValue(json?.data ?? json);
+    const list = quizValue(d?.questionList ?? d?.questions);
+    if (!Array.isArray(list) || !list.length) throw new Error('未读取到随堂练习题目，请检查登录状态和结果页是否开放');
+    return list.map((q,i) => {
+      if (!q || typeof q !== 'object' || Array.isArray(q)) throw new Error('第 ' + (i+1) + ' 题格式异常');
+      const type = QUIZ_TYPE[q.type] || q.typeName || ('题型' + (q.type ?? '未知'));
+      const opts = quizOptions(q.options ?? q.optionList);
+      const options = /单选|多选|判断/.test(type) ? opts : [];
+      const read = v => quizAnswer(v, options);
+      let correct = read(q.rightAnswer) || read(q.correctAnswer) || read(q.standardAnswer) || read(q.answer);
+      if (!correct) correct = options.filter(o => o.marked).map(o => read(o.name)).join('、');
+      if (!correct && +q.type === 4 && opts.length === 1) correct = opts[0].text;
+      correct = correct.replace(/第(\d+)空\s*[：:]?\s*/g, (_, n, pos) => (pos ? '；' : '') + n + ') ');
+      return {
+        no: q.sequence || i + 1, type: type + (q.score ? '（' + q.score + ' 分）' : ''),
+        stem: htmlToText(q.content ?? q.title), options, correct,
+        mine: read(q.personAnswer) || read(q.studentAnswer),
+        analysis: htmlToText(q.answerAnalysis ?? q.analysis)
       };
     });
   }
@@ -2485,7 +2526,7 @@
   const QUIZ_TYPE = { 1: '单选题', 2: '填空题', 3: '多选题', 4: '简答题', 5: '判断改错', 16: '判断题' };
 
   function htmlToText(html) {
-    if (!html) return '';
+    if (html == null || html === '') return '';
     try {
       const d = new DOMParser().parseFromString(String(html), 'text/html');
       d.querySelectorAll('script,style').forEach((n) => n.remove());
@@ -2493,107 +2534,6 @@
     } catch (e) {
       return String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     }
-  }
-
-  // 「我的作答」在 personAnswer 里，且各题型结构不同
-  function myAnswerText(q, opts) {
-    const strip = htmlToText;
-    const mapOpt = (v) => {
-      const hit = (opts || []).find((o) => o.name === String(v).trim());
-      return hit ? hit.text : String(v);
-    };
-
-    let pa = q.personAnswer;
-    if (pa && typeof pa === 'string') {
-      try { pa = JSON.parse(pa); } catch (e) { /* 保留字符串 */ }
-    }
-    if (pa && typeof pa === 'object') {
-      if (Array.isArray(pa.blankAnswer) && pa.blankAnswer.length) {
-        return pa.blankAnswer.map((b) => (b.name ? b.name + ') ' : '') + strip(b.content)).join('；');
-      }
-      if (pa.myoption != null) {
-        const arr = Array.isArray(pa.myoption) ? pa.myoption : String(pa.myoption).split(/[,，]/);
-        const txt = arr.map((v) => mapOpt(v)).filter(Boolean).join('、');
-        if (txt) return txt;
-      }
-      if (Array.isArray(pa.answer)) return pa.answer.map((x) => strip(x && x.content ? x.content : x)).join('、');
-      if (pa.answer != null) return strip(String(pa.answer));
-      if (pa.content != null) return strip(String(pa.content));
-    }
-    if (typeof pa === 'string' && pa && pa !== 'null') return strip(pa);
-
-    const stu = strip(q.studentAnswer);
-    if (stu && stu !== 'null') return stu;
-    return '';
-  }
-
-  // 随堂练习（JSON）→ Markdown，按导出字段开关组装
-  function quizToMarkdown(json, p) {
-    const d = (json && (json.data || json)) || {};
-    const list = d.questionList || [];
-    const f = ui.exportFields || {};
-    const act = d.active || {};
-    const pick = [];
-    if (f.stem) pick.push('题目');
-    if (f.correct) pick.push('标准答案');
-    if (f.mine) pick.push('我的作答');
-
-    const head = [
-      '# ' + (p.name || act.name || '随堂练习'),
-      '',
-      '- 类型：随堂练习',
-      '- 题量：' + (d.questioncount || list.length) + ' 题',
-      '- 状态：' + (p.status || ''),
-      '- 来源：' + p.url,
-      '> 导出字段：' + (pick.join(' · ') || '（未选字段，仅标题）'),
-      '',
-      '---',
-      ''
-    ];
-
-    const body = list.map((q, i) => {
-      const typeName = QUIZ_TYPE[q.type] || ('题型' + q.type);
-      let stem = htmlToText(q.content);
-      let opts = [];
-      try {
-        const arr = JSON.parse(q.options || '[]');
-        if (Array.isArray(arr)) {
-          opts = arr.map((o) => ({ name: o.name || '', text: htmlToText(o.content || o.answer || '') })).filter((o) => o.text);
-        }
-      } catch (e) { opts = []; }
-
-      let correct = htmlToText(q.rightAnswer);
-      if (!correct) {
-        try {
-          const arr = JSON.parse(q.answer || '[]');
-          if (Array.isArray(arr)) correct = arr.map((a) => htmlToText(a.content || a.answer || '')).filter(Boolean).join('、');
-        } catch (e) { /* 忽略 */ }
-      }
-      if (!correct && opts.length === 1) correct = opts[0].text; // 简答题参考答案放在 options 里
-      // 填空题的「第N空」拆成逐空答案
-      if (/第\d+空/.test(correct)) {
-        const blanks = [];
-        correct.replace(/第(\d+)空\s*([^第]*)/g, (m, n, v) => { blanks.push(n + ') ' + v.trim()); return ''; });
-        if (blanks.length) correct = blanks.join('；');
-      }
-      const mine = myAnswerText(q, opts);
-      const isChoice = /单选|多选|判断/.test(typeName);
-
-      const lines = ['### ' + (q.sequence || i + 1) + '. ' + typeName + (q.score ? '（' + q.score + ' 分）' : '')];
-      if (f.stem) {
-        lines.push('', stem);
-        const named = opts.filter((o) => o.name && /^[A-Za-z0-9]+$/.test(o.name));
-        if (isChoice && named.length) {
-          lines.push('');
-          named.forEach((o) => lines.push('- ' + o.name + '. ' + o.text));
-        }
-      }
-      if (f.correct && correct) lines.push('', '**标准答案：** ' + correct);
-      if (f.mine && mine && mine !== 'null') lines.push('', '**我的作答：** ' + mine);
-      return lines.join('\n');
-    }).join('\n\n');
-
-    return head.concat([body]).join('\n');
   }
 
   // 结构化题目数组 -> Markdown（章节测验 / 作业 / 考试共用）
@@ -2617,9 +2557,9 @@
     head.push('> 导出字段：' + (pick.join(' · ') || '（未选字段，仅标题）'), '', '---', '');
 
     const body = qs.map((q, i) => {
-      const lines = ['### ' + (i + 1) + '. ' + (q.type || '')];
+      const lines = ['### ' + (q.no || i + 1) + '. ' + (q.type || '')];
       if (on('stem') && q.stem) lines.push('', q.stem);
-      (q.options || []).forEach((o) => {
+      (f.stem ? q.options || [] : []).forEach((o) => {
         lines.push('- ' + (o.name ? o.name + '. ' : '') + o.text);
       });
       if (on('correct') && q.correct) lines.push('', '**标准答案：** ' + q.correct);
@@ -2707,9 +2647,9 @@
 
       let questions = [];
       let text = '';
-      let quizJson = null;
+      let coverage = '';
 
-      if (p.source === 'chapter' || p.workid) {
+      if (p.source === 'chapter' || (p.workid && p.source !== 'quiz')) {
         // 章节测验 / 课内作业：走 /mooc-ans/api/work 拿到整张卷子
         if (p.questions && p.questions.length) {
           questions = p.questions;
@@ -2718,14 +2658,16 @@
         }
         text = questions.map((q) => (q.no || '') + '. ' + (q.type || '') + '\n' + (q.stem || '')).join('\n');
       } else if (p.source === 'quiz') {
-        const activeId = ((p.url || '').match(/activeId=(\d+)/) || [])[1];
+        const activeId = quizKeyOf(p).slice(5);
         if (!activeId) throw new Error('缺少随堂练习 id');
         const r = await httpGet('https://mobilelearn.chaoxing.com/v2/apis/studentQuestion/getAnswerResult?activeId=' + activeId);
         const json = parseJson(r.text);
         if (json && json.__html) throw new Error('随堂练习接口返回网页，先刷新或重新登录');
-        if (!json || !json.data) throw new Error('接口未返回题目');
-        quizJson = json;
         questions = quizQuestions(json);
+        if (ui.exportFields.correct) {
+          coverage = ' · 标答 ' + questions.filter(q => q.correct).length + '/' + questions.length;
+          questions.forEach(q => { if (!q.correct) q.correct = '未识别到标准答案，请核对平台结果页'; });
+        }
       } else {
         const doc = await getDoc(paperUrl(p));
         text = domToText(doc.body || doc.documentElement);
@@ -2747,14 +2689,13 @@
       try {
         const blob = await paperToDocx(p, questions);
         saveBlobFile(blob, safeName + '.docx');
-        setStatus(key, { state: 'done', pct: 100, msg: '已导出 DOCX（' + questions.length + ' 题）' });
+        setStatus(key, { state: 'done', pct: 100, msg: '已导出 DOCX（' + questions.length + ' 题）' + coverage });
       } catch (e) {
         let md;
-        if (p.source === 'quiz') md = quizToMarkdown(quizJson, p);
-        else if (questions.length) md = questionsToMarkdown(p, questions);
+        if (questions.length) md = questionsToMarkdown(p, questions);
         else md = composePaper(p, text);
         saveText(md, safeName + '.md');
-        setStatus(key, { state: 'done', pct: 100, msg: '已导出 MD（' + cleanErr(e) + '）' });
+        setStatus(key, { state: 'done', pct: 100, msg: '已导出 MD' + coverage + '（' + cleanErr(e) + '）' });
       }
     } catch (e) {
       setStatus(key, { state: 'error', msg: cleanErr(e) });
@@ -3169,6 +3110,23 @@
     font-family: var(--song, "Songti SC", "STSong", "SimSun", serif);
     transition: background .15s, box-shadow .15s, transform .06s;
   }
+  .panel { max-width:calc(100vw - 12px); max-height:calc(100vh - 16px); display:flex; flex-direction:column }
+  .panel > :not(.list) { flex-shrink:0 }
+  .panel .list { min-height:0 }
+  @media (max-height:520px) { .panel { overflow-y:auto } .panel .list { flex-shrink:0 } }
+  .finder { display:flex; align-items:center; gap:8px; padding:8px 12px 0; flex:none }
+  #search { flex:1; min-width:0; font:13px var(--song); background:var(--paper-hi); border:1px solid var(--line); border-radius:6px; padding:7px 9px; color:var(--ink) }
+  #matches { color:var(--dai); font-size:12px; font-variant-numeric:tabular-nums }
+  #xy-support { padding:8px 10px; border-radius:8px; font-size:12px; font-weight:600; white-space:nowrap;
+    background:linear-gradient(110deg,#fff1f2,#ffe4ec); color:#a61449; box-shadow:inset 0 0 0 1px #fb718548;
+    text-decoration:none; transition:box-shadow .16s, filter .16s }
+  #xy-support:hover { box-shadow:inset 0 0 0 1px #fb7185,0 2px 8px #f43f5e26; filter:saturate(1.3) }
+  .panel :focus-visible { outline:2px solid var(--dai); outline-offset:1px }
+  .panel .row { padding-block:10px; transition:background .15s }
+  .row:has(.sel:checked) { background:#f6e8da; box-shadow:inset 3px 0 var(--zhu) }
+  .panel .foot, .panel .toolbar, .panel .head { flex-wrap:wrap }
+  .panel .hint, .panel .foot { color:var(--ink-2) }
+  @media (prefers-reduced-motion:reduce) { .panel * { transition:none!important; animation:none!important } }
   .fab:hover { background: linear-gradient(180deg, #bd5044, #a53a2f); }
   .fab:active { transform: translateY(1px); box-shadow: 0 2px 8px rgba(120, 38, 30, .3), inset 0 0 0 1px rgba(253, 246, 232, .35); }
   .fab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(166, 58, 47, .35); }
@@ -3190,6 +3148,11 @@
       <button class="tab on" data-t="docs">文档<span class="n" id="n-docs">0</span></button>
       <button class="tab" data-t="videos">视频<span class="n" id="n-videos">0</span></button>
       <button class="tab" data-t="papers">题目<span class="n" id="n-papers">0</span></button>
+    </div>
+    <div class="finder">
+      <input id="search" type="search" placeholder="搜索资源、章节或题目类型" aria-label="搜索当前分类">
+      <span id="matches" aria-live="polite"></span>
+      <a id="xy-support" class="xy-seg-item" href="https://ifdian.net/order/create?user_id=6b228f64179c11f197c25254001e7c00&amp;remark=&amp;affiliate_code=" target="_blank" rel="noopener noreferrer" title="在爱发电打赏作者（新窗口打开）">打赏作者</a>
     </div>
     <div class="toolbar" id="toolbar">
       <label class="check"><input type="checkbox" id="selAll"><span>全选</span></label>
@@ -3274,10 +3237,20 @@
     }
   }
 
+  const search = $('#search');
+  const searchFolded = new Set();
+  const foldedGroups = () => search.value.trim() ? searchFolded : ui.folded;
+  search.addEventListener('input', () => {
+    searchFolded.clear();
+    renderList();
+    listEl.scrollTop = 0;
+  });
   function visibleItems() {
+    const query = search.value.trim().toLowerCase();
     const bucket = currentBucket();
     let arr = Array.from(bucket.values()).filter((it) => it.name && it.name !== it.objectid);
     if (ui.tab === 'docs' && ui.filter !== 'all') arr = arr.filter((it) => it.group === ui.filter);
+    if (query) arr = arr.filter(it => [it.name,it.chapter,it.paperType].join(' ').toLowerCase().includes(query));
     return arr;
   }
 
@@ -3330,7 +3303,7 @@
       kids.forEach((k, i) => {
         const no = parentNo ? parentNo + '.' + (i + 1) : String(i + 1).padStart(2, '0');
         const key = ui.tab + ':' + k.key;
-        const folded = ui.folded.has(key);
+        const folded = foldedGroups().has(key);
         rows.push({ type: 'sect', key, title: k.title, depth: k.depth, no, count: countNode(k), folded });
         if (folded) return;
         k.items.slice().sort(bySeq).forEach((item) => rows.push({ type: 'item', item }));
@@ -3364,6 +3337,7 @@
         const b = document.createElement('button');
         b.className = 'chip' + (ui.exportFields[k] ? ' on' : '');
         b.dataset.field = k;
+        b.setAttribute('aria-pressed', String(!!ui.exportFields[k]));
         b.textContent = label;
         box.appendChild(b);
       });
@@ -3384,7 +3358,6 @@
     $('#n-papers').textContent = papers.size;
     $('#count').textContent = String(docs.size + videos.size + papers.size);
     renderFilters();
-    $('#batch').textContent = ui.tab === 'papers' ? '导出全部' : '批量下载';
     $('#groupBy').textContent = ui.groupBy === 'place' ? '位置' : '名称';
     shadow.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.t === ui.tab));
     renderList();
@@ -3393,13 +3366,17 @@
 
   function renderList() {
     const items = visibleItems();
+    $('#matches').textContent = items.length + ' 项';
+    $('#foldAll').hidden = !items.length || ui.groupBy === 'name';
     listEl.innerHTML = '';
     rowEls.clear();
 
     if (!items.length) {
       const div = document.createElement('div');
       div.className = 'empty';
-      if (ui.tab === 'docs' && ui.filter !== 'all') {
+      if (search.value.trim()) {
+        div.textContent = '无匹配资源，清空搜索或切换分类';
+      } else if (ui.tab === 'docs' && ui.filter !== 'all') {
         div.innerHTML = '当前筛选没有匹配资源<br>点「全部」看看其他类型';
       } else if (ui.tab === 'papers') {
         div.innerHTML = '暂无题目记录<br>点击右上角「扫描」读取章节测验、作业与考试';
@@ -3425,12 +3402,22 @@
     }
 
     const rows = flattenTree(buildTree(items));
+    $('#foldAll').textContent = rows.some(r => r.folded) ? '全展开' : '全折叠';
     rows.forEach((r) => {
       if (r.type === 'item') { frag.appendChild(buildRow(r.item)); return; }
       const head = document.createElement('div');
       head.className = 'sect d' + Math.min(r.depth, 3) + (r.folded ? ' folded' : '');
       head.style.paddingLeft = (10 + r.depth * 13) + 'px';
       head.dataset.k = r.key;
+      head.tabIndex = 0;
+      head.setAttribute('role','button');
+      head.setAttribute('aria-expanded', String(!r.folded));
+      head.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        head.click();
+        Array.from(listEl.querySelectorAll('.sect')).find(el => el.dataset.k === r.key)?.focus();
+      });
 
       const ar = document.createElement('span');
       ar.className = 'ar';
@@ -3454,8 +3441,8 @@
       head.appendChild(cnt);
 
       head.addEventListener('click', () => {
-        if (ui.folded.has(r.key)) ui.folded.delete(r.key);
-        else ui.folded.add(r.key);
+        if (foldedGroups().has(r.key)) foldedGroups().delete(r.key);
+        else foldedGroups().add(r.key);
         renderList();
       });
       frag.appendChild(head);
@@ -3471,6 +3458,7 @@
 
       const sel = document.createElement('input');
       sel.type = 'checkbox';
+      sel.setAttribute('aria-label', '选择 ' + item.name);
       sel.className = 'sel';
       sel.checked = ui.selected.has(item.key);
       sel.addEventListener('change', () => {
@@ -3502,7 +3490,7 @@
       if (item.duration) durEl.textContent = '时长 ' + fmtDuration(item.duration);
       const sttEl = document.createElement('span');
       const [txt, cls] = statusText(st, item);
-      sttEl.textContent = txt;
+      sttEl.title = sttEl.textContent = txt;
       sttEl.className = 'stt ' + cls;
       sub.appendChild(sizeEl);
       if (durEl.textContent) sub.appendChild(durEl);
@@ -3582,7 +3570,7 @@
     const item = (docs.get(key) || videos.get(key) || papers.get(key));
     if (!item) return;
     const [txt, cls] = statusText(st, item);
-    ref.sttEl.textContent = txt;
+    ref.sttEl.title = ref.sttEl.textContent = txt;
     ref.sttEl.className = 'stt ' + cls;
     ref.act.textContent = ui.tab === 'papers' ? '导出' : (st.state === 'done' ? '重新下载' : (st.state === 'needpreview' ? '打开' : '下载'));
     let prog = ref.row.querySelector('.prog');
@@ -3598,8 +3586,12 @@
   }
 
   function updateCounters() {
-    const n = Array.from(ui.selected).filter((k) => currentBucket().has(k)).length;
+    const items = visibleItems();
+    const n = items.filter(it => ui.selected.has(it.key)).length;
     $('#selHint').textContent = '已选 ' + n + ' 项';
+    $('#selAll').checked = n > 0 && n === items.length;
+    $('#selAll').indeterminate = n > 0 && n < items.length;
+    $('#batch').textContent = ui.tab === 'papers' ? '导出所选' : '批量下载';
     $('#batch').disabled = n === 0;
   }
 
@@ -3631,8 +3623,10 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.6 已发布 · 视频进度实时刷新 + 按钮重做',
+      title: '📢 v1.0.0.7 · 随堂练习答案解析与资源搜索',
       items: [
+        '随堂练习统一解析标准答案和个人作答，导出后显示标准答案识别数。',
+        '支持搜索章节和资源，批量操作仅处理当前筛选中的勾选项。',
         '修复：视频下载进度条一直停在 0%——原来走 GM_download 提交给下载器，管理器不回报进度，界面只能干等到「已提交」。现在改成分块（Range）直取，边下边把「已到手 / 总大小 · 速度」推给进度条，百分比是真实字节数算出来的',
         '下载链路不变味：直取不成才退回下载器（带 onprogress），再不行仍交浏览器原生下载；每一步失败都会自动降级，不会因为拿进度把下载搞挂',
         '拿不到总大小时不再假装 0%：进度条改走跑马灯，状态写「已接收 x MB」，等总量到手立刻切回百分比',
@@ -3986,6 +3980,7 @@
   $('#tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab');
     if (!btn) return;
+    if (ui.tab !== btn.dataset.t) { search.value = ''; searchFolded.clear(); }
     ui.tab = btn.dataset.t;
     store.set('tab', ui.tab);
     ui.selected.clear();
@@ -4001,10 +3996,10 @@
   });
 
   $('#batch').addEventListener('click', () => {
-    const keys = Array.from(ui.selected).filter((k) => currentBucket().has(k));
+    const keys = visibleItems().map(it => it.key).filter(k => ui.selected.has(k));
     if (!keys.length) return;
     enqueue(keys);
-    ui.selected.clear();
+    keys.forEach(k => ui.selected.delete(k));
     rowEls.forEach((ref) => { ref.row.querySelector('.sel').checked = false; });
     $('#selAll').checked = false;
     updateCounters();
@@ -4022,7 +4017,9 @@
     if (!btn) return;
     if (btn.dataset.field) {
       const k = btn.dataset.field;
+      if (ui.exportFields[k] && !FIELD_CHIPS.some(([id]) => id !== k && ui.exportFields[id])) return toast('至少保留一个导出字段');
       ui.exportFields[k] = !ui.exportFields[k];
+      btn.setAttribute('aria-pressed', String(ui.exportFields[k]));
       store.set('exportFields', ui.exportFields);
       btn.classList.toggle('on', !!ui.exportFields[k]);
       return;
@@ -4067,12 +4064,12 @@
 
   $('#foldAll').addEventListener('click', () => {
     const keys = collectGroupKeys(buildTree(visibleItems()), [], ui.tab + ':');
-    const foldedCount = keys.filter((k) => ui.folded.has(k)).length;
+    const foldedCount = keys.filter((k) => foldedGroups().has(k)).length;
     if (foldedCount) {
-      keys.forEach((k) => ui.folded.delete(k));
+      keys.forEach((k) => foldedGroups().delete(k));
       toast('已展开全部目录');
     } else {
-      keys.forEach((k) => ui.folded.add(k));
+      keys.forEach((k) => foldedGroups().add(k));
       toast('已折叠全部目录');
     }
     renderList();

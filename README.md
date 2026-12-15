@@ -3,13 +3,13 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.6-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.0.0.7-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
 - 脚本图标：学习通官方 icon（`http://pan-yz.chaoxing.com/favicon.ico`）
 - 脚本文件：`chaoxing-course-downloader.user.js`
-- 版本：`1.0.0.6`（1.0.0.5 的「冻结」在 1.0.0.6 解除：修复要走到已装用户的更新检查里，只能升号）
+- 版本：`1.0.0.7`
 
 # 超星课程资源助手 · 使用说明
 
@@ -190,3 +190,13 @@
 ## 免责声明
 
 仅用于**个人已选修课程**的资料备份与复习整理。请遵守学校规定与超星平台用户协议，不要用于传播、售卖或任何商业用途。
+
+## 1.0.0.7 使用与排查
+
+搜索名称、章节或题目类型后，全选和批量操作仅针对当前筛选结果。切换分类时清空搜索。打赏作者会在新标签页打开爱发电。
+
+针对 [#IL2SH2](https://gitee.com/fieldlu/chaoxing-course-helper/issues/IL2SH2)，请在题目页勾选「标准答案」。导出后的「标答 3/5」表示 5 道题中识别出 3 道标准答案，和得分无关。若结果页可见而文件缺失，请反馈题型和脱敏后的字段结构，无需提供账号或请求头。
+
+参考 [OCS AnswerUtil](https://github.com/ocsjs/ocsjs/blob/main/cdn/chaoxing/AnswerUtil-1.0.0.js) 的精确匹配思路，仅对能明确对应的选项标记展开文本。保留个人作答与标准答案的区别。
+
+本地回归测试需要 Node.js、Edge、playwright-core 和 docx@7.1.0。在仓库目录运行 node tests/regression.cjs。
