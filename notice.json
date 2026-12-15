@@ -1,14 +1,14 @@
 {
-  "title": "📢 v1.0.0.7 · 随堂练习答案解析与资源搜索",
+  "title": "青绿山水 · 课程资源助手 1.1",
   "items": [
     "🎓 安装 / 更新: https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
-    "支持按名称、章节或题目类型搜索。批量操作只处理当前结果中勾选的资源。",
-    "随堂练习导出后显示标准答案识别数，未识别的题目请对照平台结果页。"
+    "青绿山水界面，支持按章节批量下载与导出。",
+    "可暂停后续任务、重试失败项，导出支持 Word 和 Markdown。"
   ],
-  "version": "1.0.0.7",
+  "version": "1.1.0.0",
   "notes": [
-    "支持按名称、章节或题目类型搜索。批量操作只处理当前结果中勾选的资源。",
-    "随堂练习导出后显示标准答案识别数，未识别的题目请对照平台结果页。"
+    "青绿山水界面，支持按章节批量下载与导出。",
+    "可暂停后续任务、重试失败项，导出支持 Word 和 Markdown。"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"

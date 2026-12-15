@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.0.0.7
+// @version      1.1.0.0
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
 // @license      GPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.0.0.7';
+  const VERSION = '1.1.0.0';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -586,6 +586,7 @@
     tab: store.get('tab', 'docs'),
     groupBy: store.get('groupBy', 'place'),
     folded: new Set(),
+    format: store.get('format','docx') === 'md' ? 'md' : 'docx',
     exportFields: store.get('exportFields', { stem: true, correct: true, mine: true, analysis: false }),
     filter: store.get('filter', 'all'),
     selected: new Set(),
@@ -2133,11 +2134,10 @@
   }
 
   // 题干/答案 → Word 文档（依赖 docx 库）
-  async function paperToDocx(p, questions) {
+  async function paperToDocx(p, questions, f = ui.exportFields) {
     const D = await ensureDocx();
     if (!D || !D.Document) throw new Error('docx 库加载失败');
     const { Document, Packer, Paragraph, TextRun, HeadingLevel } = D;
-    const f = ui.exportFields || {};
     const kids = [];
 
     kids.push(new Paragraph({ text: p.name || '题目', heading: HeadingLevel.HEADING_1 }));
@@ -2537,8 +2537,7 @@
   }
 
   // 结构化题目数组 -> Markdown（章节测验 / 作业 / 考试共用）
-  function questionsToMarkdown(p, qs) {
-    const f = ui.exportFields || {};
+  function questionsToMarkdown(p, qs, f = ui.exportFields) {
     const on = (k) => !!f[k];
     const head = [
       '# ' + (p.name || '题目'),
@@ -2602,8 +2601,7 @@
     return out;
   }
 
-  function composePaper(p, text) {
-    const f = ui.exportFields || { stem: true, correct: true, mine: true };
+  function composePaper(p, text, f = ui.exportFields) {
     const qs = splitQuestions(text);
     const head = [
       '# ' + p.name,
@@ -2637,7 +2635,11 @@
     return head.concat(['> 导出字段：' + (pick.join(' · ') || '（未选字段，仅标题）'), '', '---', '', body]).join('\n');
   }
 
-  async function runPaperTask(key) {
+  function exportSettings() {
+    return {format:ui.format, fields:{...ui.exportFields}};
+  }
+
+  async function runPaperTask(key, {format, fields} = exportSettings()) {
     const p = papers.get(key);
     if (!p) return;
     const safeName = String(p.name || '题目').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
@@ -2664,7 +2666,7 @@
         const json = parseJson(r.text);
         if (json && json.__html) throw new Error('随堂练习接口返回网页，先刷新或重新登录');
         questions = quizQuestions(json);
-        if (ui.exportFields.correct) {
+        if (fields.correct) {
           coverage = ' · 标答 ' + questions.filter(q => q.correct).length + '/' + questions.length;
           questions.forEach(q => { if (!q.correct) q.correct = '未识别到标准答案，请核对平台结果页'; });
         }
@@ -2685,15 +2687,20 @@
         }));
       }
 
+      if (format === 'md') {
+        saveText(questions.length ? questionsToMarkdown(p, questions, fields) : composePaper(p, text, fields), safeName + '.md');
+        setStatus(key, { state:'done', pct:100, msg:'已导出 MD' + coverage });
+        return;
+      }
       // 优先导出 Word；docx 库不可用时退回 Markdown
       try {
-        const blob = await paperToDocx(p, questions);
+        const blob = await paperToDocx(p, questions, fields);
         saveBlobFile(blob, safeName + '.docx');
         setStatus(key, { state: 'done', pct: 100, msg: '已导出 DOCX（' + questions.length + ' 题）' + coverage });
       } catch (e) {
         let md;
-        if (questions.length) md = questionsToMarkdown(p, questions);
-        else md = composePaper(p, text);
+        if (questions.length) md = questionsToMarkdown(p, questions, fields);
+        else md = composePaper(p, text, fields);
         saveText(md, safeName + '.md');
         setStatus(key, { state: 'done', pct: 100, msg: '已导出 MD' + coverage + '（' + cleanErr(e) + '）' });
       }
@@ -2711,33 +2718,38 @@
     return 'doc';
   }
 
-  async function runTask(key) {
+  async function runTask(key, settings) {
     const kind = kindOf(key);
     if (kind === 'video') return runVideoTask(key);
-    if (kind === 'paper') return runPaperTask(key);
+    if (kind === 'paper') return runPaperTask(key, settings);
     return runDocTask(key);
   }
 
+  let paused = false;
   function pump() {
-    while (running < CONCURRENCY && queue.length) {
-      const key = queue.shift();
+    if (!queue.length) paused = false;
+    while (!paused && running < CONCURRENCY && queue.length) {
+      const {key, settings} = queue.shift();
       const st = statusMap.get(key);
       if (!st || st.state === 'done' || st.state === 'downloading' || st.state === 'resolving') continue;
       running++;
-      runTask(key).finally(() => { running--; pump(); });
+      runTask(key, settings).catch(e => setStatus(key, {state:'error',msg:cleanErr(e)})).finally(() => { running--; pump(); });
     }
     updateFoot();
   }
 
   function enqueue(keys) {
+    let added = 0;
     keys.forEach((k) => {
       const st = statusMap.get(k) || { state: 'idle' };
       if (['queued', 'downloading', 'resolving', 'done'].includes(st.state)) return;
-      if (queue.includes(k)) return;
+      added++;
       statusMap.set(k, Object.assign({}, st, { state: 'queued', msg: '' }));
       paintRow(k, statusMap.get(k));
-      queue.push(k);
+      queue.push({key:k, settings:papers.has(k) ? exportSettings() : undefined});
     });
+    if (!added) toast('已跳过正在处理或已完成的资源');
+    else if (keys.length > 1) toast('加入队列 ' + added + ' 项' + (added < keys.length ? ' · 跳过 ' + (keys.length-added) + ' 项' : ''));
     pump();
   }
 
@@ -3110,9 +3122,9 @@
     font-family: var(--song, "Songti SC", "STSong", "SimSun", serif);
     transition: background .15s, box-shadow .15s, transform .06s;
   }
-  .panel { max-width:calc(100vw - 12px); max-height:calc(100vh - 16px); display:flex; flex-direction:column }
+  .panel { overflow-y:auto; max-width:calc(100vw - 12px); max-height:calc(100vh - 16px); display:flex; flex-direction:column }
   .panel > :not(.list) { flex-shrink:0 }
-  .panel .list { min-height:0 }
+  .panel .list { min-height:90px }
   @media (max-height:520px) { .panel { overflow-y:auto } .panel .list { flex-shrink:0 } }
   .finder { display:flex; align-items:center; gap:8px; padding:8px 12px 0; flex:none }
   #search { flex:1; min-width:0; font:13px var(--song); background:var(--paper-hi); border:1px solid var(--line); border-radius:6px; padding:7px 9px; color:var(--ink) }
@@ -3127,6 +3139,104 @@
   .panel .foot, .panel .toolbar, .panel .head { flex-wrap:wrap }
   .panel .hint, .panel .foot { color:var(--ink-2) }
   @media (prefers-reduced-motion:reduce) { .panel * { transition:none!important; animation:none!important } }
+  /* 青绿山水 · 册页 */
+  .panel {
+    width:472px; bottom:10px; right:clamp(5px,calc(100vw - 480px),22px); border:1px solid #bc9a60; border-radius:15px;
+    --ink:#192f30; --ink-2:#495d59; --ink-3:#67736e; --paper:#fffdf7; --paper-2:#f8f4e9;
+    --line:#ded8c8; --line-soft:#eae6da; --zhu:#ab3927; --jin:#967133;
+    background:var(--paper); box-shadow:0 18px 52px #102e3430,0 4px 12px #102e3417;
+  }
+  .panel [hidden]{display:none!important}
+  .panel .head {position:relative;isolation:isolate; background:#102e34; padding:14px 16px 74px; gap:7px; border:0; color:#fff1ce}
+  .panel .head {height:120px}
+  .land { pointer-events:none;position:absolute;inset:0;width:100%;height:100%;z-index:-1 }
+  .head .title {color:#fff1ce; font:bold 21px/1.3 var(--song);letter-spacing:3px}
+  .head .seal {width:28px;height:30px;background:#b83c26;color:#ffefc6;border:1px solid #e79c68;box-shadow:inset 0 0 0 2px #b83c26,inset 0 0 0 3px #f5c18a;font-size:17px;transform:rotate(-5deg)}
+  .head .badge {color:#e8c587;border:0;background:none;font:italic 16px Georgia;padding:0}
+  .panel .head .icon {background:none;color:#ffebc1;box-shadow:none;border:0;letter-spacing:.5px;padding:6px 4px;font:13px var(--song);white-space:nowrap}
+  .panel .head .icon:hover {background:#fff2c822;color:white}
+  .panel .head #scan {background:#f0d59d;color:#193739;border-radius:5px;padding:6px 10px;font-weight:bold}
+  .panel .head #collapse {font:20px/1 sans-serif}
+  .panel .tabs {gap:0;background:#f9f4e8;border-bottom:1px solid #e7ddc6;padding:0 14px}
+  .panel .tab {position:relative;flex:1;padding:11px 0;letter-spacing:2px;color:#53635a;font:bold 15px var(--song);border:0;background:none}
+  .panel .tab.on {color:#a43423}
+  .tab.on:after {content:""; position:absolute;bottom:0;left:22%;right:22%;height:2px;background:linear-gradient(90deg,transparent,#b6402b 28% 72%,transparent)}
+  .tab.on:before {content:"";position:absolute;left:50%;bottom:-2px;width:6px;height:6px;transform:rotate(45deg);background:var(--zhu)}
+  .panel .tab .n {color:inherit;font:13px Georgia;margin-left:6px;letter-spacing:0}
+  .finder {position:relative;padding:14px 16px 10px;gap:10px}
+  .glass,.mini svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;display:block}
+  .glass {position:absolute;left:27px;color:#657671}
+  .panel #search {border-color:#dedacb;border-radius:8px;background:#faf8f1;padding:9px 9px 9px 34px;font:13px "Microsoft YaHei",sans-serif}
+  #matches:empty {display:none}
+  .panel .filters {padding:0 16px 10px;gap:6px;align-items:center}
+  .panel .chip,.filters select {border-radius:6px;padding:6px 10px;font:12px/1.2 "Microsoft YaHei",sans-serif;letter-spacing:0;border:1px solid transparent;box-shadow:none;color:#566762;background:#f4f2e9;cursor:pointer}
+  .panel .chip.on {background:#1a4c48;color:#fff2cf;border-color:#143e3b}
+  .panel .chip:hover {border-color:#b3935c}
+  .filters select {border-color:#ccb786;background:#fffbef;padding:5px}
+  .panel .toolbar {padding:9px 16px;border-top:1px solid #ede8da;gap:8px}
+  .panel .btn {font:12px/1.3 "Microsoft YaHei",sans-serif;letter-spacing:0;border-radius:6px;background:transparent;border-color:#ded8c8;box-shadow:none;padding:6px 10px}
+  .panel .btn.primary {background:linear-gradient(#bd4933,#9d3123);border-color:#a83b28;color:white;box-shadow:0 2px 4px #b144251d;padding-inline:15px}
+  .panel .btn.primary:disabled {background:#eee9dd;border-color:transparent;color:#817765;opacity:1;box-shadow:none}
+  .panel .btn:not(:disabled):hover,.chapterAction:hover {background:#f6eddb;color:#982d1a;border-color:#bd9061}
+  .panel .notice {background:#fbf6e9}
+  .panel .notice-head {padding:5px 16px;color:#78623b}
+  .panel .notice-head .nseal {display:none}
+  .panel .notice-head .ntitle:before {content:"◆";font-size:9px;margin-right:6px;color:#ac7842}
+  .panel .notice-head .ndate {font:12px var(--song);color:#73684e}
+  .panel .head {max-height:120px}
+  .panel .section .sect .ar {font-size:0}
+  .panel .section .sect .ar:before {content:"";display:block;width:6px;height:6px;border-right:1.5px solid #587469;border-bottom:1.5px solid #587469;transform:rotate(45deg)}
+  .panel .sect .no {padding:1px 4px;background:#fdf8e7;color:#975727;border:1px solid #dbc99e;border-radius:4px;font:12px Georgia}
+  .panel .section .sect {gap:9px}
+  .panel .row .sel {accent-color:#a23725}
+  .head .title {text-shadow:0 2px 4px #15272a}
+  @container (max-width:405px) {.panel .head {height:108px}}
+  @media (max-height:570px) {.panel .head {height:65px}.land {opacity:.35}}
+
+  .panel .notice-head .ntitle {font-size:12px;letter-spacing:1px;color:#886835}
+  .notice-content {max-height:16vh;overflow:auto}
+  .panel .list {max-height:43vh;scrollbar-color:#d9cfb8 transparent;scrollbar-width:thin}
+  .section {display:flex;align-items:center;position:sticky;top:0;z-index:2;background:linear-gradient(110deg,#e7efe9,#f4f5ea);padding-right:12px;border-bottom:1px solid #dce5dd}
+  .section .sect {flex:1;min-width:0;position:static;background:none;border:0;padding-block:8px}
+  .section .sect .st {font:bold 14px/1.35 var(--song);color:#224b45}
+  .section .sect .no {color:#976026;background:none;font:italic 15px Georgia;padding:0 2px}
+  .section .sect .ar {font:16px/1 Arial;color:#31594f;transform:translateY(-2px)}
+  .section .sect.folded .ar {transform:rotate(-90deg)}
+  .section .cnt {background:none;color:#536962}
+  .chapterAction {border:0;background:none;font:12px var(--song);color:#24544d;cursor:pointer;white-space:nowrap;border-left:1px solid #ccd6c8;padding:3px 8px}
+  .panel .row {padding:12px 16px;gap:10px}
+  .panel .row:hover {background:#fbf7ec}
+  .panel .row:has(.sel:checked) {background:#fff4e7;box-shadow:inset 3px 0 #af412a}
+  .panel .tag {padding:5px 0;border-radius:5px;font:bold 10px/1.3 Arial,"Microsoft YaHei";letter-spacing:.2px}
+  .panel .name {font-weight:500;line-height:1.6}
+  .panel .sub {margin-top:2px}
+  .panel .btn.mini {border:0;padding:5px;color:#56776f}
+  .panel .btn.act {border-color:#d5e1d7;background:#f3f7f2;color:#21574f}
+  .panel .foot,.tasks {background:#f8f5eb;padding:9px 16px;gap:9px;display:flex;align-items:center;color:#52655e;font-size:12px}
+  .tasks {background:#f5e9ce}
+  .panel .linkbtn {color:#4a625d;font:12px var(--song)}
+  #queueInfo {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:52px}
+  #queueInfo:before {content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#477767;margin-right:7px;vertical-align:2px}
+  .panel .empty {color:#586d65;line-height:2;padding:28px 12px}
+  @container (max-width:405px) {
+    .panel .head {gap:3px;padding:10px 8px 68px}
+    .head .title {font-size:16px;letter-spacing:1px}
+    .head .badge {display:none}
+    .panel .head .icon {font-size:12px;padding:5px 3px}
+    .panel .head #scan {padding:5px}
+    .panel .filters,.panel .row,.panel .toolbar,.panel .foot {padding-inline:9px;gap:5px}
+    .panel .chip {padding:5px}
+    .panel .btn,.panel .btn.primary {padding:6px}
+    .panel .section .sect .st {font-size:13px}
+    #selHint {max-width:75px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+  }
+  @media (max-height:570px) {.panel .head {padding-bottom:14px}.panel .list {min-height:95px}.panel {overflow:auto}}
+
+  .panel.sized {overflow:auto;scrollbar-width:thin}
+  .panel.sized .list {min-height:100px}
+  .fab {border-radius:9px;background:#123a3e;border:1px solid #deb675;color:#f9dea3;
+    box-shadow:inset 0 0 0 3px #123a3e,inset 0 0 0 4px #bd9b62,0 4px 16px #102e3444;padding:12px 16px;font:bold 15px SimSun,serif}
+  @container (min-width:600px) {.panel .head {background:#0b2630}.land {width:540px;left:auto;right:0;mask-image:linear-gradient(90deg,transparent,black 25%)}}
   .fab:hover { background: linear-gradient(180deg, #bd5044, #a53a2f); }
   .fab:active { transform: translateY(1px); box-shadow: 0 2px 8px rgba(120, 38, 30, .3), inset 0 0 0 1px rgba(253, 246, 232, .35); }
   .fab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(166, 58, 47, .35); }
@@ -3134,7 +3244,64 @@
   const HTML = `
   <div class="panel">
     <div class="head" id="head">
-      <span class="seal" id="seal"></span>
+      <svg class="land" viewBox="0 0 480 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="night" x2="0" y2="1">
+            <stop stop-color="#071e2b"/><stop offset=".48" stop-color="#133b45"/><stop offset="1" stop-color="#367b78"/>
+          </linearGradient>
+          <linearGradient id="jade" x2=".15" y2="1">
+            <stop stop-color="#61b2a0"/><stop offset=".53" stop-color="#206762"/><stop offset="1" stop-color="#103941"/>
+          </linearGradient>
+          <linearGradient id="cinnabar" x2="0" y2="1">
+            <stop stop-color="#ed6a42"/><stop offset="1" stop-color="#ffbd68"/>
+          </linearGradient>
+          <pattern id="weave" width="8" height="8" patternUnits="userSpaceOnUse">
+            <path d="M0 4L4 0L8 4L4 8Z" fill="none" stroke="#f3da9b" stroke-width=".35"/>
+          </pattern>
+          <pattern id="tide" width="18" height="10" patternUnits="userSpaceOnUse">
+            <path d="M0 10Q9 -7 18 10 M3 10Q9 -2 15 10 M6 10Q9 4 12 10" fill="none" stroke="#f7cd82" stroke-width=".7"/>
+          </pattern>
+          <g id="crane">
+            <path fill="#f7ecd0" d="M-4 1Q-16 -3 -20 -15Q-13 -11 -10 -12Q-4 -10 1 -1Q5 -10 16 -12Q13 -6 8 -4L4 1Z"/>
+            <path fill="#071c27" d="M-20 -15L-13 -11L-14 -8L-10 -8L-10 -5L-5 -3Q-15 -4 -20 -15M16 -12L8 -6L10 -6L6 -3L9 -4Z"/>
+            <path d="M-16 5L-4 2Q3 2 7 0Q12 -2 15 0L23 0" fill="none" stroke="#fce8b9" stroke-width=".85"/>
+            <path d="M-14 6L-2 2" stroke="#eed597" stroke-width=".5"/>
+            <ellipse rx="5" ry="1.7" cy="1.4" fill="#fff4d5"/><circle cx="14" r="1.1" fill="#da4931"/>
+          </g>
+          <g id="ruyi" fill="none" stroke="#f3c57a" stroke-width=".7">
+            <path d="M0 20H57C68 20 69 12 62 12C57 12 57 17 61 16M9 16H48C43 10 49 6 54 8C58 -3 74 0 75 10C84 4 90 12 86 16H114M39 23H79C85 23 86 18 80 18H73C66 18 68 9 62 9M71 10C67 2 57 5 57 9M86 20H131"/>
+          </g>
+          <g id="peak">
+            <path fill="url(#jade)" stroke="#ddb873" stroke-width=".7" d="M0 66L8 61L14 59L20 52L27 51L34 40L39 39L43 32L50 29L54 20L61 18L65 11L72 8L75 3L80 1L87 5L88 10L91 12L96 23L101 25L105 32L112 36L115 43L122 44L127 51L137 53L145 62L160 66Z"/>
+            <path fill="#0b3940" opacity=".68" d="M80 2L86 6L90 17L98 27L101 37L114 45L119 55L137 59L145 65H62L78 49L73 40L82 25L78 19L82 11Z"/>
+            <path d="M80 3L71 16L70 24L56 43L53 56M76 7L67 16L65 23L52 38L49 46L37 54M81 9L76 25L72 29L67 44L59 51M60 22L55 32L43 42L41 47M88 18L89 25L99 43L102 54M95 29L106 42L108 49L114 55M86 27L85 36L92 43L96 58M39 43L30 55L15 61M63 30L58 34L52 45M81 29L75 42L69 47" fill="none" stroke="#f2ce82" stroke-width=".62" opacity=".72"/>
+          </g>
+        </defs>
+        <path fill="url(#night)" d="M0 0H480V120H0Z"/>
+        <path fill="url(#weave)" opacity=".13" d="M0 0H480V120H0Z"/>
+        <circle cx="271" cy="79" r="26" fill="url(#cinnabar)"/>
+        <circle cx="271" cy="79" r="29" fill="none" stroke="#eac27b" stroke-width=".65"/>
+        <path fill="#85a997" opacity=".52" d="M0 104L55 81L90 87L145 70L194 85L221 76L260 91L287 85L315 66L386 88L480 62V120H0Z"/>
+        <use href="#ruyi" transform="translate(-14 53) scale(.86)" opacity=".84"/>
+        <use href="#ruyi" transform="translate(480 42) scale(-.95 .95)" opacity=".86"/>
+        <use href="#ruyi" transform="translate(329 70) scale(-.68 .58)" opacity=".9"/>
+        <use href="#peak" transform="translate(94 70) scale(1 .78)"/>
+        <use href="#peak" transform="translate(245 64) scale(1.26 .88)"/>
+        <use href="#peak" transform="translate(498 53) scale(-1.04 1.03)"/>
+        <use href="#peak" transform="translate(-52 65) scale(1.58 .86)"/>
+        <path d="M0 97Q52 82 130 98T249 97Q279 92 326 99T480 90V120H0Z" fill="#85b9a0" opacity=".55"/>
+        <path d="M0 109Q90 90 192 103T382 100T480 99V120H0Z" fill="#14464b"/>
+        <path d="M0 108Q65 93 165 102T330 105T480 95M105 106Q203 107 230 111T351 110M166 114H315" fill="none" stroke="#e6c384" stroke-width=".75"/>
+        <use href="#peak" transform="translate(330 81) scale(1.45 .64)"/>
+        <use href="#peak" transform="translate(214 85) scale(-1.35 .58)"/>
+        <path d="M0 89Q39 94 58 104Q95 105 137 120H0ZM480 95Q422 103 404 111L329 120H480Z" fill="#0c303a" stroke="#ebbd70" stroke-width=".8"/>
+        <path d="M0 89Q39 94 58 104Q95 105 137 120H0ZM480 95Q422 103 404 111L329 120H480Z" fill="url(#tide)" opacity=".74"/>
+        <use href="#crane" transform="translate(196 61) rotate(-10) scale(1.18)"/>
+        <use href="#crane" transform="translate(229 74) rotate(-8) scale(.65)"/>
+        <use href="#crane" transform="translate(155 57) scale(.52)"/>
+        <path d="M0 119H480" stroke="#f8d488" stroke-width="2"/>
+      </svg>
+      <span class="seal" id="seal">藏</span>
       <span class="title">课程资源</span>
       <span class="badge" id="count">0</span>
       <span class="spacer"></span>
@@ -3150,16 +3317,10 @@
       <button class="tab" data-t="papers">题目<span class="n" id="n-papers">0</span></button>
     </div>
     <div class="finder">
+      <svg class="glass" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
       <input id="search" type="search" placeholder="搜索资源、章节或题目类型" aria-label="搜索当前分类">
       <span id="matches" aria-live="polite"></span>
       <a id="xy-support" class="xy-seg-item" href="https://ifdian.net/order/create?user_id=6b228f64179c11f197c25254001e7c00&amp;remark=&amp;affiliate_code=" target="_blank" rel="noopener noreferrer" title="在爱发电打赏作者（新窗口打开）">打赏作者</a>
-    </div>
-    <div class="toolbar" id="toolbar">
-      <label class="check"><input type="checkbox" id="selAll"><span>全选</span></label>
-      <span class="hint" id="selHint">已选 0 项</span>
-      <span class="spacer"></span>
-      <button class="btn" id="groupBy" title="按课程单元排序 / 按名称排序">位置</button>
-      <button class="btn primary" id="batch">批量下载</button>
     </div>
     <div class="filters" id="filters">
       <button class="chip on" data-f="all">全部</button>
@@ -3169,16 +3330,28 @@
       <button class="chip" data-f="xls">表格</button>
       <button class="chip" data-f="other">其他</button>
     </div>
+    <div class="toolbar" id="toolbar">
+      <label class="check"><input type="checkbox" id="selAll"><span>全选</span></label>
+      <span class="hint" id="selHint">已选 0 项</span>
+      <span class="spacer"></span>
+      <button class="btn" id="groupBy" title="按课程单元排序 / 按名称排序">位置</button>
+      <button class="btn primary" id="batch">批量下载</button>
+    </div>
     <div class="notice" id="noticeBox">
-      <div class="notice-head" id="noticeToggle">
+      <div class="notice-head" id="noticeToggle" role="button" tabindex="0" aria-expanded="false">
         <span class="nseal">告</span>
         <span class="ntitle">公告</span>
-        <span class="ndate" id="noticeDate"></span>
+        <span class="ndate" id="noticeDate">整章下载 · 队列管理 · 双格式导出</span>
         <span class="arrow" id="noticeArrow">▾</span>
       </div>
       <div class="notice-content" id="notice-content" style="display:none;"></div>
     </div>
     <div class="list" id="list"></div>
+    <div class="tasks" hidden>
+      <span id="taskLabel" role="status"></span><span class="spacer"></span>
+      <button class="linkbtn" id="pause" title="暂停派发，进行中的任务将继续">暂停排队</button>
+      <button class="linkbtn" id="retry" title="重试三个分类中的失败任务">重试失败</button>
+    </div>
     <div class="foot">
       <span id="queueInfo">空闲</span>
       <span class="spacer"></span>
@@ -3238,6 +3411,7 @@
   }
 
   const search = $('#search');
+  search.addEventListener('keydown', e => e.stopPropagation());
   const searchFolded = new Set();
   const foldedGroups = () => search.value.trim() ? searchFolded : ui.folded;
   search.addEventListener('input', () => {
@@ -3286,6 +3460,12 @@
     return acc;
   }
 
+  function chapterKeys(node, keys = []) {
+    node.items.forEach(item => keys.push(item.key));
+    node.children.forEach(child => chapterKeys(child, keys));
+    return keys;
+  }
+
   function countNode(node) {
     let n = node.items.length;
     node.children.forEach((c) => { n += countNode(c); });
@@ -3304,7 +3484,7 @@
         const no = parentNo ? parentNo + '.' + (i + 1) : String(i + 1).padStart(2, '0');
         const key = ui.tab + ':' + k.key;
         const folded = foldedGroups().has(key);
-        rows.push({ type: 'sect', key, title: k.title, depth: k.depth, no, count: countNode(k), folded });
+        rows.push({ type: 'sect', key, title: k.title, depth: k.depth, no, count: countNode(k), node:k, folded });
         if (folded) return;
         k.items.slice().sort(bySeq).forEach((item) => rows.push({ type: 'item', item }));
         walk(k, no);
@@ -3329,10 +3509,13 @@
     }
     box.style.display = 'flex';
     if (ui.tab === 'papers') {
-      const tip = document.createElement('span');
-      tip.className = 'hint';
-      tip.textContent = '导出含：';
-      box.appendChild(tip);
+      const format = document.createElement('select');
+      format.setAttribute('aria-label','导出格式');
+      format.add(new Option('Word','docx'));
+      format.add(new Option('Markdown','md'));
+      format.value = ui.format;
+      format.onchange = () => { ui.format = format.value; store.set('format', ui.format); };
+      box.appendChild(format);
       FIELD_CHIPS.forEach(([k, label]) => {
         const b = document.createElement('button');
         b.className = 'chip' + (ui.exportFields[k] ? ' on' : '');
@@ -3366,7 +3549,7 @@
 
   function renderList() {
     const items = visibleItems();
-    $('#matches').textContent = items.length + ' 项';
+    $('#matches').textContent = search.value.trim() ? items.length + ' 项' : '';
     $('#foldAll').hidden = !items.length || ui.groupBy === 'name';
     listEl.innerHTML = '';
     rowEls.clear();
@@ -3409,6 +3592,9 @@
       head.className = 'sect d' + Math.min(r.depth, 3) + (r.folded ? ' folded' : '');
       head.style.paddingLeft = (10 + r.depth * 13) + 'px';
       head.dataset.k = r.key;
+      const section = document.createElement('div');
+      section.className = 'section';
+      section.appendChild(head);
       head.tabIndex = 0;
       head.setAttribute('role','button');
       head.setAttribute('aria-expanded', String(!r.folded));
@@ -3421,7 +3607,7 @@
 
       const ar = document.createElement('span');
       ar.className = 'ar';
-      ar.textContent = r.folded ? '\u25b8' : '\u25be';
+      ar.textContent = '⌄';
       head.appendChild(ar);
 
       const no = document.createElement('span');
@@ -3445,7 +3631,13 @@
         else foldedGroups().add(r.key);
         renderList();
       });
-      frag.appendChild(head);
+      const batch = document.createElement('button');
+      batch.className = 'chapterAction';
+      batch.textContent = ui.tab === 'papers' ? '整章导出' : '整章下载';
+      batch.title = r.title + ' · 当前筛选下的 ' + r.count + ' 项（含子目录）';
+      batch.addEventListener('click', () => enqueue(chapterKeys(r.node)));
+      section.appendChild(batch);
+      frag.appendChild(section);
     });
     listEl.appendChild(frag);
     updateCounters();
@@ -3544,7 +3736,8 @@
       if (ui.tab !== 'papers') {
         const copyBtn = document.createElement('button');
         copyBtn.className = 'btn mini';
-        copyBtn.textContent = '链';
+        copyBtn.setAttribute('aria-label','复制直链');
+        copyBtn.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 1 0-7l3-3a5 5 0 1 1 7 7l-2 2M14 10a5 5 0 0 1 0 7l-3 3a5 5 0 1 1-7-7l2-2"/></svg>';
         copyBtn.title = '复制直链（可丢给 IDM / aria2）';
         copyBtn.addEventListener('click', () => copyLink(item));
         actGroup.appendChild(copyBtn);
@@ -3587,8 +3780,10 @@
 
   function updateCounters() {
     const items = visibleItems();
-    const n = items.filter(it => ui.selected.has(it.key)).length;
-    $('#selHint').textContent = '已选 ' + n + ' 项';
+    const picked = items.filter(it => ui.selected.has(it.key));
+    const n = picked.length;
+    const size = picked.reduce((sum,it) => sum + (Number(it.size) || 0),0);
+    $('#selHint').textContent = '已选 ' + n + ' 项' + (size && picked.every(it => +it.size > 0) ? ' · ' + fmtSize(size) : '');
     $('#selAll').checked = n > 0 && n === items.length;
     $('#selAll').indeterminate = n > 0 && n < items.length;
     $('#batch').textContent = ui.tab === 'papers' ? '导出所选' : '批量下载';
@@ -3602,6 +3797,7 @@
     // 队列优先：扫描完成后底栏不该一直糊着「扫描完成」，把下载进度吞掉
     let text;
     if (ui.scanning) text = scanState.label || '扫描中…';
+    else if (paused && !running) text = '等待继续';
     else if (total > 0) {
       // 顺带把当前下载项的百分比带到页脚，面板收起时也知道下到哪了
       let curPct = -1;
@@ -3613,7 +3809,14 @@
     else if (scanState.done) text = scanState.label;
     else text = '空闲';
     $('#queueInfo').textContent = text;
-    $('#cancel').style.display = (queue.length || running) ? 'inline' : 'none';
+    $('#queueInfo').title = text;
+    const failed = failedKeys().length;
+    $('.tasks').hidden = !(failed || queue.length);
+    $('#taskLabel').textContent = (paused ? '已暂停 · ' : '') + '等待 ' + queue.length + ' · 失败 ' + failed;
+    $('#retry').hidden = !failed;
+    $('#pause').hidden = !queue.length;
+    $('#pause').textContent = paused ? '继续排队' : '暂停排队';
+    $('#cancel').style.display = queue.length ? 'inline' : 'none';
   }
 
   /* ---------- 12.2 公告栏（借鉴小雅辅助工具：远程 JSON + 缓存 + 内置兜底） ---------- */
@@ -3623,45 +3826,8 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '📢 v1.0.0.7 · 随堂练习答案解析与资源搜索',
-      items: [
-        '随堂练习统一解析标准答案和个人作答，导出后显示标准答案识别数。',
-        '支持搜索章节和资源，批量操作仅处理当前筛选中的勾选项。',
-        '修复：视频下载进度条一直停在 0%——原来走 GM_download 提交给下载器，管理器不回报进度，界面只能干等到「已提交」。现在改成分块（Range）直取，边下边把「已到手 / 总大小 · 速度」推给进度条，百分比是真实字节数算出来的',
-        '下载链路不变味：直取不成才退回下载器（带 onprogress），再不行仍交浏览器原生下载；每一步失败都会自动降级，不会因为拿进度把下载搞挂',
-        '拿不到总大小时不再假装 0%：进度条改走跑马灯，状态写「已接收 x MB」，等总量到手立刻切回百分比',
-        '新增：顶栏「主页」文字按钮直达作者主页 fieldlu.top（与其它按钮同款纸签，页脚不再重复放一个）',
-        '按钮重做：顶栏纸签（hover 金线转朱红、按下压印）、朱红渐变主按钮、朱印式勾选框、选中即盖朱印的筛选标签、带细线的页脚文字按钮，更新弹窗与悬浮「资源」章同一套',
-        '页脚顺带显示当前下载项的百分比，面板拉起后也知道下到哪一步',
-        '修复：章节任务点里的课件、视频如果在资料区也有同一份，之前会被后扫的资料区覆盖路径，于是「章节 1 总论」这类分组看上去是空的（其实文件在资料 / 课件里）。现在同一份文件保留章节归属，行内标「同见 资料 / 课件」，两边都看得到、但只有一条',
-        '修复：缓存里存成 null 的旧值会让读取拿到 null（面板偶发空白），现在一律当没有、回退默认值',
-        '修复：同一场随堂练习在「题目」里出现两行（一行「3 11-23」，一行「3 11-23 16:29」）——活动列表接口与页内 DOM 各报一次、旧缓存里还留着按答题页 URL 当 key 的旧条目；现在统一按 activeId 归一，旧缓存载入时也会自动并成一条',
-        '新增：在章节学习页右侧目录里换章时自动补收当前章节的视频/文档/章节测验，不用再手动点「重读」；补到内容时页脚提示「已从当前页面补到 N 项」',
-        '说明：章节学习页（mooc1 .../mycourse/studentstudy?chapterId=…）缓存新鲜时面板显示「已载入缓存」，这是正常的——换章、点「重读」或「扫描」都会读到当前页面',
-        '修复：资料区每个文件在列表里出现两次——超星的资料页会同时输出「桌面表格」和「手机卡片」两套标记，同一份文件被算了两次；现在解析层按 objectid / dataId / 所在目录＋文件名＋大小 三重归一，重复项只留一条',
-        '修复：旧缓存里的重复条目也会被清掉（缓存合并时同样做归一），更新后不用清缓存',
-        '修复：同一份视频既在章节又在资料区时只保留一条，不再在「视频」里数两遍',
-        '资料区文件名里的 %2B/加号会还原成空格，名字不再出现「空气滤清器有什么用%2B」这类乱码',
-        '资料区新增支持 mpg / mpeg / m2ts / ts / rmvb / rm / 3gp / asf / f4v / ogv / webm / flac / aac 等格式，Ford发动机.mpg 这类不再漏',
-        '资料区的图书、期刊条目在有 objectid 时会一并收录（原来被类型白名单直接丢掉）',
-        '资料区请求补上 enc 参数，个别课程只带 stuenc 会读空；首层读空时自动换鉴权组合再试（stuenc / enc / 裸参）',
-        '随堂练习改为直接读活动列表接口（mobilelearn /v2/apis/active/student/activelist），一次读全；原来要手动点开「任务」标签才会加载',
-        '取直链不再干等 8 秒预览框架：框架回报与预览页解析同时开跑，直链窗口从 ~40 秒缩到几秒',
-        '资料区一个文件都没读到时，扫描结果会明确写「资料区 0 项」并提示先打开资料标签页',
-        '修复：一章有多张卡片（课件 / 视频 / 测验分开存放）时只读到第一张，导致大量教学视频漏抓——现在逐张取全（遇到空页停止）',
-        '章节里的「课前测验 / 课后练习 / 课内作业」现在会被识别并整卷导出（题干＋选项＋标准答案＋我的作答）',
-        '旧版泛雅课程按「章—节」两级目录归位，不再平铺',
-        '修复「重新下载 / 再次导出」点击无反应的问题',
-        '顶栏按钮：扫描期间置灰、重读给出提示、更新弹窗区分「当前版本 / 发布版」',
-        '检查更新改为读发布页脚本头的 @version：只要推了新版脚本就会提示，不必再同步维护 notice.json',
-        '底栏不再被「扫描完成」永久占用，下载队列进度能看见',
-        '剪贴板被拒时弹出「下载直链」窗口，完整链接可全选复制',
-        '筛选无结果、清理记录、取消排队都有明确反馈',
-        'Word 导出不再静默降级：docx 库从多个作用域查找，取不到会依次换 3 个 CDN 现拉，实在失败才退回 MD 并写明原因',
-        '新增：面板八向可拉伸，右下拉对角标调大小，尺寸与位置自动记忆，双击角标恢复默认',
-        '新增：页脚常驻当前版本号（v1.0.0.8），点一下就能查更新',
-        '🎓 安装 / 更新：https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js'
-      ]
+      title: '课程资源助手 · 1.1',
+      items: ['章节右侧可批量下载或导出，包含当前筛选中的子目录。','队列支持暂停派发和重试失败项。题目可直接选择 Word 或 Markdown。']
     }
   };
 
@@ -3688,17 +3854,18 @@
     const box = $('#notice-content');
     if (!box || !data) return;
     const title = escapeHtml(data.title || '公告');
-    const items = (data.items || []).map((it) => '<li>' + autoLink(String(it)) + '</li>').join('');
+    const items = (Array.isArray(data.items) ? data.items : []).map((it) => '<li>' + autoLink(String(it)) + '</li>').join('');
     box.innerHTML = '<div class="nt">' + autoLink(title) + '</div><ul>' + items + '</ul>';
-    box.style.display = sessionStorage.getItem('cxdl_notice') === 'closed' ? 'none' : 'block';
+    box.style.display = sessionStorage.getItem('cxdl_notice') !== 'open' ? 'none' : 'block';
     const head = $('#noticeToggle');
-    if (head) head.classList.toggle('closed', sessionStorage.getItem('cxdl_notice') === 'closed');
+    head.classList.toggle('closed', box.style.display === 'none');
+    head.setAttribute('aria-expanded',String(box.style.display === 'block'));
   }
 
   function fetchNotice() {
     try {
       const cached = store.get(NOTICE_CFG.cacheKey, null);
-      if (cached) { renderNotice(cached); }
+      if (cached?.version && compareVersion(cached.version, VERSION) >= 0) { renderNotice(cached); }
       else { renderNotice(NOTICE_CFG.fallback); try { store.set(NOTICE_CFG.cacheKey, NOTICE_CFG.fallback); } catch (e) {} }
       httpGet(NOTICE_CFG.url + '?t=' + Date.now()).then((r) => {
         const data = parseJson(r.text);
@@ -3884,10 +4051,14 @@
   const lastCheck = Number(store.get('update_last_check', 0)) || 0;
   if (Date.now() - lastCheck > 24 * 3600 * 1000) setTimeout(() => checkUpdate(false), 3000);
 
+  $('#noticeToggle').addEventListener('keydown', e => {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.currentTarget.click(); }
+  });
   $('#noticeToggle').addEventListener('click', () => {
     const box = $('#notice-content');
     const head = $('#noticeToggle');
-    const closed = sessionStorage.getItem('cxdl_notice') === 'closed';
+    const closed = sessionStorage.getItem('cxdl_notice') !== 'open';
+    head.setAttribute('aria-expanded',String(closed));
     if (closed) { sessionStorage.setItem('cxdl_notice', 'open'); box.style.display = 'block'; head.classList.remove('closed'); }
     else { sessionStorage.setItem('cxdl_notice', 'closed'); box.style.display = 'none'; head.classList.add('closed'); }
   });
@@ -4075,9 +4246,16 @@
     renderList();
   });
 
+  function failedKeys() {
+    return Array.from(statusMap).filter(([key, st]) => st.state === 'error'
+      && (docs.has(key) || videos.has(key) || papers.has(key))).map(([key]) => key);
+  }
+  $('#retry').addEventListener('click', () => enqueue(failedKeys()));
+  $('#pause').addEventListener('click', () => { paused = !paused; pump(); });
   $('#cancel').addEventListener('click', () => {
     const n = queue.length;
     queue.length = 0;
+    paused = false;
     statusMap.forEach((st, k) => {
       if (st.state === 'queued') {
         statusMap.set(k, { state: 'idle', pct: 0, msg: '' });
@@ -4090,16 +4268,6 @@
 
   $('#collapse').addEventListener('click', () => setCollapsed(true));
   fabEl.addEventListener('click', () => setCollapsed(false));
-
-  (function initSeal() {
-    const seal = $('#seal');
-    if (!seal) return;
-    const img = document.createElement('img');
-    img.src = 'https://pan-yz.chaoxing.com/favicon.ico';
-    img.alt = '';
-    img.addEventListener('error', () => { seal.textContent = '藏'; });
-    img.addEventListener('load', () => { seal.appendChild(img); });
-  })();
 
   function setCollapsed(v) {
     ui.collapsed = v;
@@ -4262,18 +4430,21 @@
     panelEl.style.top = Math.round(top) + 'px';
     panelEl.style.right = 'auto';
     panelEl.style.bottom = 'auto';
-    ui.pos = { left: Math.round(left), top: Math.round(top) };
-    store.set('pos', ui.pos);
+    // 临时适配窗口，不覆盖用户主动拖动保存的位置。
   }
 
   let clampTimer = 0;
   window.addEventListener('resize', () => {
     clearTimeout(clampTimer);
-    clampTimer = setTimeout(clampPanelToViewport, 200);
+    clampTimer = setTimeout(clampPanelToViewport, 60);
   });
 
   /* ---------- 12.3 启动 ---------- */
   (function bootstrap() {
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => requestAnimationFrame(clampPanelToViewport));
+      observer.observe(panelEl);
+    }
     setCollapsed(ui.collapsed);
     clampPanelToViewport();
     broadcast({ type: 'HELLO' });

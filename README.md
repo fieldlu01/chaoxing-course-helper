@@ -3,13 +3,13 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.7-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.1.0.0-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
 - 脚本图标：学习通官方 icon（`http://pan-yz.chaoxing.com/favicon.ico`）
 - 脚本文件：`chaoxing-course-downloader.user.js`
-- 版本：`1.0.0.7`
+- 版本：`1.1.0.0`
 
 # 超星课程资源助手 · 使用说明
 
@@ -190,6 +190,13 @@
 ## 免责声明
 
 仅用于**个人已选修课程**的资料备份与复习整理。请遵守学校规定与超星平台用户协议，不要用于传播、售卖或任何商业用途。
+
+## 1.1.0.0 青绿山水版
+
+- 目录标题右侧可直接下载或导出整章，包含当前搜索和筛选范围内的子目录，无需展开。已完成或正在处理的资源自动跳过。需要重新导出时点击单项按钮。
+- 队列同时运行两项。暂停和取消仅作用于尚未启动的任务。重试失败将处理三个分类的失败项。
+- 在题目页选择 Word 或 Markdown，再选择导出字段。加入队列时保存这次选择。
+- 参考 [Wxc-creator/chaoxing-downloader](https://github.com/Wxc-creator/chaoxing-downloader/blob/HEAD/chaoxing-downloader.user.js) 的目录递归收集和整目录下载交互，在本脚本中由统一队列调度。另对照 [ChaoxingDownload FusionEdition](https://github.com/KenXK/ChaoxingDownload_FusionEdition) 保留每项独立下载与复制链接入口。
 
 ## 1.0.0.7 使用与排查
 
