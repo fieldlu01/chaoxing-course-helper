@@ -44,6 +44,18 @@ const assert = require('node:assert/strict');
           ui.tab='papers';
           render();
           setCollapsed(false);
+          renderNotice(NOTICE_CFG.fallback);
+          const toggle = $('#noticeToggle');
+          const checkNotice = open => {
+            if (toggle.getAttribute('aria-expanded') !== String(open) ||
+                ($('#notice-content').offsetHeight > 0) !== open) throw Error('notice toggle');
+          };
+          checkNotice(true);
+          toggle.click();
+          renderNotice(NOTICE_CFG.fallback);
+          checkNotice(false);
+          toggle.click();
+          checkNotice(true);
           clampPanelToViewport();
           $('#selAll').click();
           $('#foldAll').click();

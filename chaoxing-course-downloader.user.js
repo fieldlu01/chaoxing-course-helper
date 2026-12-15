@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.1.0.1
+// @version      1.0.0.1
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word 或 Markdown
 // @license      AGPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.1.0.1';
+  const VERSION = '1.0.0.1';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -3863,16 +3863,11 @@
     url: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/notice.json',
     // 版本号的唯一真相：发布页脚本头里的 @version。只发脚本、忘了改 notice.json 也不会误报
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
-    cacheKey: 'notice_cache',
+    cacheKey: 'edition2_notice_cache',
     fallback: {
       version: VERSION,
       title: '青绿山水 · ' + VERSION,
-      items: [
-        '随堂练习分别导出标准答案与个人作答，标注未识别的答案。',
-        '支持搜索、整章下载、暂停队列和重试失败项。题目可导出为 Word 或 Markdown。',
-        '折叠与展开提示独立显示在页脚，打赏入口移至右上角。',
-        '脚本许可更新为 AGPL-3.0。'
-      ]
+      items: ['公告默认展开，可点击标题收起。', '支持整章下载、随堂练习导出和队列管理。']
     }
   };
 
@@ -3901,7 +3896,7 @@
     $('#noticeDate').textContent = String(data.title || '').replace(/^📢\s*/, '') || '更新说明';
     const items = (Array.isArray(data.items) ? data.items : []).map((it) => '<li>' + autoLink(String(it)) + '</li>').join('');
     box.innerHTML = '<ul>' + items + '</ul>';
-    box.style.display = sessionStorage.getItem('cxdl_notice') !== 'open' ? 'none' : 'block';
+    box.style.display = sessionStorage.getItem('cxdl_notice') === 'closed' ? 'none' : 'block';
     const head = $('#noticeToggle');
     head.classList.toggle('closed', box.style.display === 'none');
     head.setAttribute('aria-expanded',String(box.style.display === 'block'));
@@ -3982,9 +3977,9 @@
 
       // 版本降级保护：本机装过更高的版本（比如某个大版本回退到小版本）时，
       // 发布页里那份"数字更大"的旧脚本会被误判成新版，点一下就把好脚本换回旧版。
-      const floorStored = String(store.get('version_floor', VERSION) || VERSION);
+      const floorStored = String(store.get('edition2_version_floor', VERSION) || VERSION);
       const floor = compareVersion(VERSION, floorStored) > 0 ? VERSION : floorStored;
-      if (compareVersion(floor, floorStored) > 0) { try { store.set('version_floor', floor); } catch (e) { /* 忽略 */ } }
+      if (compareVersion(floor, floorStored) > 0) { try { store.set('edition2_version_floor', floor); } catch (e) { /* 忽略 */ } }
       UPDATE_STATE.floor = floor;
       UPDATE_STATE.downgrade = compareVersion(latest, floor) < 0;
       if (!headVer) UPDATE_STATE.warn = '发布页没解析到 @version，本次用更新清单里的版本号';
@@ -4003,9 +3998,9 @@
       UPDATE_STATE.hasNew = compareVersion(latest, VERSION) > 0 && !UPDATE_STATE.downgrade;
       try { store.set(NOTICE_CFG.cacheKey, info); } catch (e) {}
       renderNotice(info);
-      store.set('update_last_check', Date.now());
+      store.set('edition2_update_last_check', Date.now());
       if (!manual && UPDATE_STATE.hasNew) {
-        const key = 'update_notified_' + latest;
+        const key = 'edition2_update_notified_' + latest;
         if (store.get(key, null) !== '1') {
           toast('发现新版本 ' + latest + ' · 点右上角「新版」更新');
           store.set(key, '1');
@@ -4093,7 +4088,7 @@
   }
 
   // 每 24 小时静默自检一次
-  const lastCheck = Number(store.get('update_last_check', 0)) || 0;
+  const lastCheck = Number(store.get('edition2_update_last_check', 0)) || 0;
   if (Date.now() - lastCheck > 24 * 3600 * 1000) setTimeout(() => checkUpdate(false), 3000);
 
   $('#noticeToggle').addEventListener('keydown', e => {
@@ -4102,7 +4097,7 @@
   $('#noticeToggle').addEventListener('click', () => {
     const box = $('#notice-content');
     const head = $('#noticeToggle');
-    const closed = sessionStorage.getItem('cxdl_notice') !== 'open';
+    const closed = sessionStorage.getItem('cxdl_notice') === 'closed';
     head.setAttribute('aria-expanded',String(closed));
     if (closed) { sessionStorage.setItem('cxdl_notice', 'open'); box.style.display = 'block'; head.classList.remove('closed'); }
     else { sessionStorage.setItem('cxdl_notice', 'closed'); box.style.display = 'none'; head.classList.add('closed'); }
