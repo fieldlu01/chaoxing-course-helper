@@ -3,23 +3,19 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.1.0.0-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.1.0.1-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
 - 脚本图标：学习通官方 icon（`http://pan-yz.chaoxing.com/favicon.ico`）
 - 脚本文件：`chaoxing-course-downloader.user.js`
-- 版本：`1.1.0.0`
+- 版本：`1.1.0.1`
 
-# 超星课程资源助手 · 使用说明
+## 安装与更新
 
-一个 Tampermonkey 用户脚本，在超星学习通课程页面右下角挂一个资源面板，自动汇总课程里的**文档、视频、作业与考试**，并支持下载/导出。
+安装 Tampermonkey 或脚本猫后，点击[安装最新版](https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js)，确认安装并刷新课程页。已安装用户也可点击面板右上角「更新」。
 
-## 安装
-
-1. 浏览器已装 Tampermonkey（油猴）。
-2. 打开油猴面板 →「添加新脚本」→ 清空模板 → 粘贴 `chaoxing-course-downloader.user.js` 全文 → `Ctrl+S` 保存。
-3. 首次运行若弹出跨域请求授权（`chaoxing.com`、`cldisk.com`），选择「总是允许」。
+![青绿山水版资源面板（模拟数据）](docs/panel.png)
 
 ## 使用
 
@@ -31,6 +27,21 @@
 - **题目**：章节测验 / 作业 / 考试 / 随堂练习都可整卷导出为 **.docx**（题干＋选项＋标准答案＋我的作答＋解析），导出字段可在「题目」页自由组合。
 
 面板可**拖动**、**八向拉伸**、可收起，尺寸/位置/选中标签都会记住。
+
+
+
+- 目录标题右侧可直接下载或导出整章，包含当前搜索和筛选范围内的子目录，无需展开。已完成或正在处理的资源自动跳过。需要重新导出时点击单项按钮。
+- 队列同时运行两项。暂停和取消仅作用于尚未启动的任务。重试失败将处理三个分类的失败项。
+- 在题目页选择 Word 或 Markdown，再选择导出字段。加入队列时保存这次选择。
+- 参考 [Wxc-creator/chaoxing-downloader](https://github.com/Wxc-creator/chaoxing-downloader/blob/HEAD/chaoxing-downloader.user.js) 的目录递归收集和整目录下载交互，在本脚本中由统一队列调度。另对照 [ChaoxingDownload FusionEdition](https://github.com/KenXK/ChaoxingDownload_FusionEdition) 保留每项独立下载与复制链接入口。
+
+### 随堂练习与搜索
+
+搜索名称、章节或题目类型后，全选和批量操作仅针对当前筛选结果。切换分类时清空搜索。右上角「打赏作者」会在新标签页打开爱发电。
+
+针对 [#IL2SH2](https://gitee.com/fieldlu/chaoxing-course-helper/issues/IL2SH2)，请在题目页勾选「标准答案」。导出后的「标答 3/5」表示 5 道题中识别出 3 道标准答案，和得分无关。若结果页可见而文件缺失，请反馈题型和脱敏后的字段结构，无需提供账号或请求头。
+
+参考 [OCS AnswerUtil](https://github.com/ocsjs/ocsjs/blob/main/cdn/chaoxing/AnswerUtil-1.0.0.js) 的精确匹配思路，仅对能明确对应的选项标记展开文本。保留个人作答与标准答案的区别。
 
 ## 能力边界
 
@@ -53,22 +64,21 @@
 - 尺寸与位置写入 `GM_setValue`，刷新、切页、收起再展开都保留
 - **双击右下角角标**恢复默认大小
 - 拖动标题栏移动、拖动边角改大小，两种操作互不干扰
-- 页脚右侧常驻当前版本号（如 `v1.0.0.6`），点一下直接打开更新弹窗
-- **主页入口**：顶栏「主页」文字按钮（与「更新 / 扫描 / 重读」同一款纸签），新标签打开 <http://fieldlu.top/>；页脚不再重复放第二个入口
+- 点击页脚版本号检查更新。顶栏「扫描」读取整门课程，「刷新」只读取当前页面。
 
 > 实现参照 jQuery UI `resizable` 的八向 `handles` + `dx/dy` + `_respectSize` 约束模型（拖动西/北边时同步位移，触到最小尺寸把对侧钉住），没有引入依赖。
 
 ## 排序与分组（目录树）
 
-- **位置**（默认）：按课程原始结构做目录树，一级 / 二级 / 三级逐层缩进，编号 `01` → `01.1` → `01.1.1`。
+- **按章节**（默认）：按课程原始结构做目录树，一级 / 二级 / 三级逐层缩进，编号 `01` → `01.1` → `01.1.1`。
   - 章节：`01 概述` → `01.1 发展背景` → 课件
   - 资料：`01 资料` → `01.2 实习` → `01.2.1 实验_蓝牙通讯` → 文件
   - 章节测验：`1 改革开放拉开大幕` 下的 `课前测验1` / `课后练习1`
   - 题目：`作业` / `考试` / `随堂练习`
-- **名称**：点工具栏「位置」切换为按文件名平铺排序。
+- **按名称**：点工具栏「按章节」切换为按文件名平铺排序。
 - 每一层标题都可点击折叠/展开，标题栏吸顶，右侧数字是该层含子层后的总条目数；底部「全部折叠 / 全部展开」一键处理。
 
-## 导出为 Word（DOCX）
+## 导出 Word 或 Markdown
 
 题目（作业 / 考试 / 随堂练习）默认导出 **.docx**，用与小雅辅助工具相同的 `docx@7.1.0` 库（`@require` 自动加载），直接由结构化题目生成 OOXML，不经过 Markdown 中转：
 
@@ -80,7 +90,7 @@
 
 ## 导出字段自由组合
 
-题目页的筛选行变成四个开关：**题目 / 标准答案 / 我的作答 / 解析**。想只要题干就关掉后三个，想对答案就只留「标准答案」，选择会记住。导出文件头会注明本次包含的字段。
+题目页的筛选行变成四个开关：**题目 / 标准答案 / 我的作答 / 解析**。想只要题干就关掉后三个，想对答案就只留「标准答案」，选择会记住。至少保留一个字段。选择「MD」即可直接导出 Markdown。
 
 ## 界面
 
@@ -105,7 +115,7 @@
 - **去重**：面板单例（`data-cxdl` 标记），任务队列按 key 去重，`queued/downloading/done` 状态不再重复入队。
 - **文件夹**：资料区根目录 → `afolder` 条目 → `stu-datalist?...&type=1&dataName=&dataId=` 逐层下钻，队列 + visited 去重，最多 40 个目录，行内标注「资料 / 实习 / 实验_GNSS」这样的路径。
 - **可取消**：队列运行中底部出现「取消队列」，清空排队项；已在下载的会自然完成。
-- **直链**：每行「链」按钮解析并复制签名直链，便于丢给 IDM / aria2。
+- **直链**：每行链接图标按钮解析并复制签名直链，便于丢给 IDM / aria2。
 
 ## 回归测试记录（2026-11-18）
 
@@ -121,7 +131,7 @@
 | 随堂练习「我的作答」 | 通过：填空逐空、判断映射为「对」、简答取正文 |
 | 接口返回 HTML 的容错 | 通过：不再抛 `Unexpected token '<'`，给出可读提示 |
 
-> 浏览器若拦截程序化下载（Edge 默认「询问下载位置」），文件不会落地但面板仍会显示已完成，此时请点该行「链」复制直链，或把 Edge 下载设置改为「自动保存到默认目录」。
+> 浏览器若拦截程序化下载（Edge 默认「询问下载位置」），文件不会落地但面板仍会显示已完成，此时请点该行链接图标复制直链，或把 Edge 下载设置改为「自动保存到默认目录」。
 
 ## 已知限制
 
@@ -131,7 +141,25 @@
 - 机构 id（`k=` 参数）默认按 `1730`，个别学校不同，可在脚本 `videoInfo()` 里改。
 
 
+## 本地验证
+
+在装有 Node.js 和 Edge 的环境下执行：
+
+```sh
+npm install --no-save --package-lock=false playwright-core docx@7.1.0
+node tests/regression.cjs
+```
+
+测试使用模拟课程数据，覆盖解析、导出、筛选、折叠反馈和队列控制。真实课程能否取得标准答案取决于平台返回的内容。
+
 ## 更新记录
+
+### 1.1.0.1（2026-12-15）
+
+- 随堂练习分别导出标准答案与个人作答，标注未识别的答案。
+- 支持搜索、整章下载、暂停队列和重试失败项。题目可导出为 Word 或 Markdown。
+- 折叠与展开提示独立显示在页脚，打赏入口移至右上角。
+- 脚本许可更新为 AGPL-3.0。
 
 ### 1.0.0.6（2026-11-29）
 
@@ -189,21 +217,4 @@
 
 ## 免责声明
 
-仅用于**个人已选修课程**的资料备份与复习整理。请遵守学校规定与超星平台用户协议，不要用于传播、售卖或任何商业用途。
-
-## 1.1.0.0 青绿山水版
-
-- 目录标题右侧可直接下载或导出整章，包含当前搜索和筛选范围内的子目录，无需展开。已完成或正在处理的资源自动跳过。需要重新导出时点击单项按钮。
-- 队列同时运行两项。暂停和取消仅作用于尚未启动的任务。重试失败将处理三个分类的失败项。
-- 在题目页选择 Word 或 Markdown，再选择导出字段。加入队列时保存这次选择。
-- 参考 [Wxc-creator/chaoxing-downloader](https://github.com/Wxc-creator/chaoxing-downloader/blob/HEAD/chaoxing-downloader.user.js) 的目录递归收集和整目录下载交互，在本脚本中由统一队列调度。另对照 [ChaoxingDownload FusionEdition](https://github.com/KenXK/ChaoxingDownload_FusionEdition) 保留每项独立下载与复制链接入口。
-
-## 1.0.0.7 使用与排查
-
-搜索名称、章节或题目类型后，全选和批量操作仅针对当前筛选结果。切换分类时清空搜索。右上角「打赏作者」会在新标签页打开爱发电。
-
-针对 [#IL2SH2](https://gitee.com/fieldlu/chaoxing-course-helper/issues/IL2SH2)，请在题目页勾选「标准答案」。导出后的「标答 3/5」表示 5 道题中识别出 3 道标准答案，和得分无关。若结果页可见而文件缺失，请反馈题型和脱敏后的字段结构，无需提供账号或请求头。
-
-参考 [OCS AnswerUtil](https://github.com/ocsjs/ocsjs/blob/main/cdn/chaoxing/AnswerUtil-1.0.0.js) 的精确匹配思路，仅对能明确对应的选项标记展开文本。保留个人作答与标准答案的区别。
-
-本地回归测试需要 Node.js、Edge、playwright-core 和 docx@7.1.0。在仓库目录运行 node tests/regression.cjs。
+仅用于**个人已选修课程**的资料备份与复习整理。请遵守学校规定与超星平台用户协议，未经授权，请勿传播或售卖课程资料。脚本本身的使用和分发遵循上述许可。

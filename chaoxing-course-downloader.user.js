@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.1.0.0
-// @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word
+// @version      1.1.0.1
+// @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word 或 Markdown
 // @license      AGPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
 // @copyright    2026 WorkBuddy (AGPL-3.0)
@@ -40,7 +40,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.1.0.0';
+  const VERSION = '1.1.0.1';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -3865,8 +3865,14 @@
     scriptUrl: 'https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js',
     cacheKey: 'notice_cache',
     fallback: {
-      title: '课程资源助手 · 1.1',
-      items: ['章节右侧可批量下载或导出，包含当前筛选中的子目录。','队列支持暂停派发和重试失败项。题目可直接选择 Word 或 Markdown。']
+      version: VERSION,
+      title: '青绿山水 · ' + VERSION,
+      items: [
+        '随堂练习分别导出标准答案与个人作答，标注未识别的答案。',
+        '支持搜索、整章下载、暂停队列和重试失败项。题目可导出为 Word 或 Markdown。',
+        '折叠与展开提示独立显示在页脚，打赏入口移至右上角。',
+        '脚本许可更新为 AGPL-3.0。'
+      ]
     }
   };
 

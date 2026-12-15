@@ -9,6 +9,14 @@ const assert = require('node:assert/strict');
     await page.goto('https://mooc1.chaoxing.com/course');
     await page.addScriptTag({path:require.resolve('docx')});
     const src = fs.readFileSync('chaoxing-course-downloader.user.js','utf8');
+    const notice = JSON.parse(fs.readFileSync('notice.json','utf8'));
+    const version = src.match(/@version\s+([\d.]+)/)[1];
+    assert.equal(version, notice.version);
+    assert.ok(src.includes("const VERSION = '" + version + "'"));
+    assert.ok(src.includes('@license      AGPL-3.0'));
+    assert.ok(fs.readFileSync('LICENSE','utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'));
+    assert.ok(fs.readFileSync('README.md','utf8').includes('version-' + version));
+    assert.equal(src.match(/@downloadURL\s+(\S+)/)[1], notice.downloadURL);
     const result = await page.evaluate(code => {
       const fixtures = [
         {type:3,options:['甲','乙','丙'],rightAnswer:'AC',personAnswer:{myoption:'B'}},

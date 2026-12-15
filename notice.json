@@ -1,15 +1,18 @@
 {
-  "title": "青绿山水 · 课程资源助手 1.1",
+  "title": "青绿山水 · 1.1.0.1",
   "items": [
-    "🎓 安装 / 更新: https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
-    "青绿山水界面，支持按章节批量下载与导出。",
-    "可暂停后续任务、重试失败项，导出支持 Word 和 Markdown。"
+    "随堂练习分别导出标准答案与个人作答，标注未识别的答案。",
+    "支持搜索、整章下载、暂停队列和重试失败项。题目可导出为 Word 或 Markdown。",
+    "折叠与展开提示独立显示在页脚，打赏入口移至右上角。",
+    "脚本许可更新为 AGPL-3.0。"
   ],
-  "version": "1.1.0.0",
+  "version": "1.1.0.1",
   "notes": [
-    "青绿山水界面，支持按章节批量下载与导出。",
-    "可暂停后续任务、重试失败项，导出支持 Word 和 Markdown。"
+    "随堂练习分别导出标准答案与个人作答，标注未识别的答案。",
+    "支持搜索、整章下载、暂停队列和重试失败项。题目可导出为 Word 或 Markdown。",
+    "折叠与展开提示独立显示在页脚，打赏入口移至右上角。",
+    "脚本许可更新为 AGPL-3.0。"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
-  "projectURL": "https://scriptcat.org/zh-CN/script-show-page/9152"
+  "projectURL": "https://gitee.com/fieldlu/chaoxing-course-helper"
 }
