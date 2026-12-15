@@ -3,17 +3,17 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.1.0.1-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
 - 脚本图标：学习通官方 icon（`http://pan-yz.chaoxing.com/favicon.ico`）
 - 脚本文件：`chaoxing-course-downloader.user.js`
-- 版本：`1.0.0.1`
+- 版本：`1.1.0.1`
 
 ## 安装与更新
 
-安装 Tampermonkey 或脚本猫后，点击[安装最新版](https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js)，确认安装并刷新课程页。当前版本号调整为 `1.0.0.1`。已安装更高版本的用户请通过上方链接手动覆盖安装。
+安装 Tampermonkey 或脚本猫后，点击[安装最新版](https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js)，确认安装并刷新课程页。已安装早期同版本脚本的用户可通过上方链接手动覆盖安装。
 
 ![青绿山水版资源面板（模拟数据）](docs/panel.png)
 
@@ -154,12 +154,9 @@ node tests/regression.cjs
 
 ## 更新记录
 
-### 1.0.0.1（2026-12-15，版本号重设）
-
-公告默认展开。点击标题可收起，同一标签页刷新后保留选择。
-
 ### 1.1.0.1（2026-12-15）
 
+- 公告默认展开，手动收起后在当前标签页内保留选择。
 - 随堂练习分别导出标准答案与个人作答，标注未识别的答案。
 - 支持搜索、整章下载、暂停队列和重试失败项。题目可导出为 Word 或 Markdown。
 - 折叠与展开提示独立显示在页脚，打赏入口移至右上角。
