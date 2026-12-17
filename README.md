@@ -3,19 +3,31 @@
 > 超星学习通（Chaoxing / 泛雅）课程资源扫描与下载油猴脚本。自动读取整门课程的文档、教学视频与作业/考试/随堂练习，按课程目录树分组，一键下载或导出。
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.1.0.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.1.0.2-green.svg)]()
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat-orange)
 
 - 仓库地址：<https://gitee.com/fieldlu/chaoxing-course-helper>
 - 脚本图标：学习通官方 icon（`http://pan-yz.chaoxing.com/favicon.ico`）
 - 脚本文件：`chaoxing-course-downloader.user.js`
-- 版本：`1.1.0.1`
+- 版本：`1.1.0.2`
+
+## AI 答题与导出
+
+使用前请阅读 [GitHub 来源与兼容性测试](docs/compatibility.md)。
+
+- 在「题目 → AI 配置」输入兼容 Chat Completions 的服务地址（例如以 /v1 结尾的地址）、模型 ID 和密钥。可测试连接。默认保存在当前页，勾选记住后会在脚本管理器中明文保存。更换地址须重新输入密钥。
+- 点击试卷旁「AI」，选择单题或整卷。确认后，每题发送一次文字和选项，请先核对服务地址、课程规定和费用。可停止，当前弹窗内再次选整卷会跳过已有结果。关闭前可单独导出 AI 建议。脚本不自动填写或提交，不会把模型答案写成平台标准答案。
+- 自定义地址需要脚本管理器允许跨域访问（@connect *）。普通下载和导出不会调用模型。接口需 HTTPS，本机 localhost、127.0.0.1 和 [::1] 也可用 HTTP。图片题和依赖上下文的题目需人工核对。
+- 导出时可查看个人作答与标准答案的识别数量。未识别到的字段会给出提示。页面不含试题时会报告失败。
+- 课程缓存按班级和可取得的学习者标识区分，首次使用 1.1.0.2 需重新扫描。浏览器接手的下载请在浏览器下载列表确认。
 
 ## 安装与更新
 
 安装 Tampermonkey 或脚本猫后，点击[安装最新版](https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js)，确认安装并刷新课程页。已安装早期同版本脚本的用户可通过上方链接手动覆盖安装。
 
-![青绿山水版资源面板（模拟数据）](docs/panel.png)
+| 文档下载 | 窄屏题目导出 |
+|---|---|
+| ![文档下载面板（模拟数据）](docs/panel.png) | ![题目导出与 AI 配置入口（模拟数据）](docs/papers.png) |
 
 ## 使用
 
@@ -146,13 +158,24 @@
 在装有 Node.js 和 Edge 的环境下执行：
 
 ```sh
-npm install --no-save --package-lock=false playwright-core docx@7.1.0
+npm install --no-save --package-lock=false playwright-core@1.66.0 docx@7.1.0 jszip@3.10.2
 node tests/regression.cjs
+node tests/bootstrap.cjs
+node tests/ai.cjs
+node tests/downloads.cjs
+node tests/comparison.cjs
 ```
 
 测试使用模拟课程数据，覆盖解析、导出、筛选、折叠反馈和队列控制。真实课程能否取得标准答案取决于平台返回的内容。
 
 ## 更新记录
+
+### 1.1.0.2（2026-12-17）
+
+- 题目页的搜索框旁新增 AI 配置，单题或整卷建议可以单独导出。窄屏时点击试卷右侧的「AI」。
+- 兼容更多新旧章节目录、作业批阅页和音视频地址。改进测验命名、选项与个人作答、标准答案和解析导出。
+- 预览任务按窗口分别接收文件，增加下载长度与分段校验。优化窄屏、长标题及进度显示。
+- 更新后脚本管理器可能提示确认新增跨域权限，用于访问用户自定义的模型服务。
 
 ### 1.1.0.1（2026-12-15）
 

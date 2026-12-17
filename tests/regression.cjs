@@ -17,6 +17,12 @@ const assert = require('node:assert/strict');
     assert.ok(fs.readFileSync('LICENSE','utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'));
     assert.ok(fs.readFileSync('README.md','utf8').includes('version-' + version));
     assert.equal(src.match(/@downloadURL\s+(\S+)/)[1], notice.downloadURL);
+    await page.exposeFunction('checkWord', async bytes => {
+      const zip = await require('jszip').loadAsync(Buffer.from(bytes));
+      const xml = await zip.file('word/document.xml').async('string');
+      assert.ok(xml.includes('我的作答：') && xml.includes('B. 乙') && xml.includes('未识别到个人作答'));
+      assert.ok(!xml.includes('标准答案：'));
+    });
     const result = await page.evaluate(code => {
       const fixtures = [
         {type:3,options:['甲','乙','丙'],rightAnswer:'AC',personAnswer:{myoption:'B'}},
@@ -118,6 +124,25 @@ const assert = require('node:assert/strict');
           httpGet=async()=>({text:JSON.stringify({data:{questionList:fixtures}})});
           saveBlobFile=b=>blob=b;
           saveText=t=>md=t;
+          const question = answer => '<div class="TiMu"><div class="Zy_TItle">【单选题】测试</div><ul class="Zy_ulTop"><li><i>A.</i><a>甲</a></li><li><i>B.</i><a>乙</a></li></ul>'+answer+'</div>';
+          const work = parseWorkQuestions([
+            '<div class="myAnswer"><span class="fl answerCon">B</span></div>',
+            '<div class="Py_answer"><div><b>正确答案：</b>A <span>我的答案：</span>B 得分：0</div></div>',
+            '<div class="Py_answer">正确答案：A</div>',
+            '<div class="Py_answer"><span>我的答案：<b>A、B</b></span></div>'
+          ].map(question).join(''));
+          if (work.map(q=>q.mine).join('|') !== 'B. 乙|B. 乙||A. 甲；B. 乙' || work[1].correct !== 'A. 甲') throw Error(JSON.stringify(work));
+          const item={key:'work:54a04f',source:'chapter',kind:'paper',name:'章节测验',questions:work};
+          ingest(item);
+          ingest({...item,chapter:'第二章'});
+          if (papers.get(item.key).name !== '第二章 · 章节测验') throw Error('chapter path');
+          ingest({...item,name:'小测'});
+          ingest(item);
+          if (papers.get(item.key).name !== '小测') throw Error('title');
+          await runPaperTask(item.key,{format:'docx',fields:{stem:true,mine:true,correct:false}});
+          await window.checkWord(Array.from(new Uint8Array(await blob.arrayBuffer())));
+          if (work[2].mine) throw Error('cache modified');
+          blob=null;
           ui.exportFields.analysis=true;
           await runPaperTask(p.key);
           const status=statusMap.get(p.key).msg;
