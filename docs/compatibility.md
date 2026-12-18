@@ -2,6 +2,10 @@
 
 2026-12-18 · [使用指南](../README.md) · [更新日志](../CHANGELOG.md)
 
+## 答题框回填
+
+对照 [SamBUFF 选择题处理](https://github.com/SamBUFF/chaoxing-course-helper/blob/main/scripts/chaoxing.mjs) 和 [YearEnd1 的控件适配](https://github.com/YearEnd1/XueXiTong-Ai-Assistant/blob/HEAD/src/content/filler.js)，按题干及选项文字匹配，触发页面点击或输入事件。仅覆盖已识别的控件。编辑器内部同步、逐题翻页、学校定制模板及真实草稿保存仍需实测。
+
 ## 未作答页面
 
 | 来源 | 读取路径 | 验证重点 |
@@ -28,7 +32,7 @@
 | 个人答案、标准答案与解析 | [common-answer.ts](https://github.com/chenhuilin2/chaoxing-work-export/blob/HEAD/src/extractors/common-answer.ts)、[text.ts](https://github.com/chenhuilin2/chaoxing-work-export/blob/HEAD/src/utils/text.ts) | 区分个人区与标准区，处理同级空标题、按空编号、未答项及解析容器。保留明确的空作答。 |
 | 随堂练习 | [Icarus](https://github.com/OpenBond-Project/Icarus/blob/HEAD/xxt_get/quick_check.py)、[auto-chaoxing](https://github.com/strawberry-little-bear/auto-chaoxing/blob/HEAD/app/chaoxing.py) | 识别活动类型 42、结果列表、personAnswer.myoption 与旧版 answer 选项数组。 |
 | Word 与 Markdown | [docx Packer](https://github.com/dolanmiu/docx/blob/HEAD/src/export/packer/packer.ts)、[学习通题目导出](https://github.com/suyu-ops/chaoxing-question-exporter) | 两种格式共用字段选择。读取不到题目时提示失败，避免输出空卷。 |
-| AI 配置与答题 | [AI 接口适配](https://github.com/YearEnd1/XueXiTong-Ai-Assistant/blob/HEAD/src/background/adapters.js)、[学习通助手配置](https://github.com/Regionnor/xue-xi-tong)、[学习通题目导出](https://github.com/suyu-ops/chaoxing-question-exporter)、[模拟上游](https://github.com/QGYB/xuexitong-ai-helper) | 自填地址、模型和密钥，测试连接、单题、整卷、停止、单独导出。自定义地址需 @connect *。不把模型输出回填为平台记录。 |
+| AI 配置与答题 | [AI 接口适配](https://github.com/YearEnd1/XueXiTong-Ai-Assistant/blob/HEAD/src/background/adapters.js)、[学习通助手配置](https://github.com/Regionnor/xue-xi-tong)、[学习通题目导出](https://github.com/suyu-ops/chaoxing-question-exporter)、[模拟上游](https://github.com/QGYB/xuexitong-ai-helper) | 自填地址、模型和密钥，测试连接、单题、整卷、停止、单独导出。自定义地址需 @connect *。用户确认后可将答案写入草稿，解析独立显示。 |
 | 搜索、排序、折叠和公告 | [目录树](https://github.com/Wxc-creator/chaoxing-downloader)、[ARIA Treeview](https://github.com/w3c/aria-practices/blob/HEAD/content/patterns/treeview/examples/js/treeview-navigation.js) | 目录或名称视图，按筛选结果全选，公告支持展开收起。 |
 | 拖动和八向缩放 | [jQuery UI draggable](https://github.com/jquery/jquery-ui/blob/HEAD/ui/widgets/draggable.js)、[resizable](https://github.com/jquery/jquery-ui/blob/HEAD/ui/widgets/resizable.js) | 缩放并保存位置，收起再展开与双击重置时校正越界位置。 |
 | 缓存与版本检查 | [quick-lru](https://github.com/sindresorhus/quick-lru/blob/HEAD/index.js)、[Violentmonkey 更新逻辑](https://github.com/violentmonkey/violentmonkey/blob/HEAD/src/background/utils/update.js)、[compare-versions](https://github.com/omichelsen/compare-versions/blob/HEAD/src/compareVersions.ts) | 课程、班级与可取得的学习者标识组成缓存键，缺少 cpi 时不保存整卷作答。检查更新失败时清除旧结果。 |
@@ -43,6 +47,7 @@ node --check chaoxing-course-downloader.user.js
 node tests/regression.cjs
 node tests/bootstrap.cjs
 node tests/ai.cjs
+node tests/fill.cjs
 node tests/downloads.cjs
 node tests/comparison.cjs 61ee61f
 ```
@@ -55,6 +60,7 @@ node tests/comparison.cjs 61ee61f
 | node tests/bootstrap.cjs | 加载完整脚本，登录页退出、跨框架收题、动态资源、空白题目变更、路由变化，四种窗口宽度下的三个标签页。 |
 | node tests/regression.cjs | 公告、选择、搜索、随堂练习、章节题目、Word 内部 XML、Markdown 和依赖不可用时的回退。 |
 | node tests/downloads.cjs | 29 项下载与兼容性检查。两个预览窗口逆序响应，Edge 接收 PDF、PPTX、MP3、MP4、DOCX 五个合成字节样本。另核对跨 4 MiB 分界的视频拼接、空包、错位、未授权及批阅分区。 |
+| node tests/fill.cjs | 新标签页回填、分段、选项换序、多空、富文本与覆盖控制。 |
 | node tests/ai.cjs | 37 项模拟检查。地址、密钥存储、取消、连接错误、输出隔离、断点继续与导出。 |
 
 ## 边界
