@@ -595,7 +595,7 @@
   }
 
   function textControls(node) {
-    const inputs=Array.from(node.querySelectorAll('textarea,input[type=text],input.blankInput,input.inp,input[name^="answer"]:not([type]),[contenteditable=true],iframe.edui-body-frame'))
+    const inputs=Array.from(node.querySelectorAll('textarea,input[type=text],input.blankInput,input.inp,input[name^="answer"]:not([type]),[contenteditable=true],iframe.edui-body-frame,iframe[id^="ueditor_"]'))
       .filter(el=>!el.disabled && !el.readOnly && !el.closest('[hidden],.analysis,.mark_answer,.Py_answer') && el.getClientRects().length);
     return inputs.map(el=>{
       if (el.tagName!=='IFRAME') return el;
@@ -662,11 +662,41 @@
       if (!opts.every((li,i)=>checked(li)===targets.includes(i))) return '请核对选中状态';
     } else {
       const controls=textControls(n);
+      const fields=Array.from(n.querySelectorAll('textarea[id^="answer"],textarea[name^="answer"]'))
+        .filter(x=>!x.getClientRects().length);
+      const rich=controls.filter(x=>x.tagName==='BODY');
+      if(rich.length && fields.length && (fields.length!==1 || controls.length!==1 || fields[0].disabled || fields[0].readOnly))
+        return '编辑器字段需人工核对';
+      const field=rich.length ? fields[0] : null;
+      if(!replace && field?.value.trim())return '保留已有作答';
+      if(/填空/.test(q.type) && vals.length!==controls.length)return '答题框数量不匹配';
       const values=controls.length===1?[vals.join('\n')]:vals;
       if(!controls.length || controls.length!==values.length)return '答题框数量不匹配';
       if (!replace && controls.some(el=>String(el.value??el.textContent).trim()))return '保留已有作答';
       if (controls.some((el,i)=>el.maxLength>=0 && values[i].length>el.maxLength))return '答案超出字数限制';
-      controls.forEach((el,i)=>writePlain(el,el.tagName==='INPUT'?values[i].replace(/\n+/g,' '):values[i]));
+      for(const [i,el] of controls.entries()) {
+        const value=el.tagName==='INPUT'?values[i].replace(/\n+/g,' '):values[i];
+        const failed='编辑器未同步，请人工核对';
+        try {
+          writePlain(el,value);
+          if(el.matches('input,textarea')) {
+            if(el.value!==value)return failed;
+            continue;
+          }
+          const instances=doc.defaultView.UE?.instants || {};
+          const editor=Object.values(instances).find(x=>x?.body===el || x?.iframe?.contentDocument?.body===el);
+          editor?.fireEvent?.('contentchange');
+          editor?.sync?.();
+          const compact=t=>t.replace(/\s/g,'');
+          if(compact(el.textContent)!==compact(value))return failed;
+          if(field) {
+            if(!editor?.sync)writePlain(field,el.innerHTML);
+            const template=doc.createElement('template');
+            template.innerHTML=field.value;
+            if(field.value!==value && compact(template.content.textContent)!==compact(value))return failed;
+          }
+        } catch {return failed;}
+      }
     }
     n.scrollIntoView({block:'center'});
     return '已填写';
@@ -3041,6 +3071,7 @@
     <small>按题发送文字与选项，可能计费。回填后请核对，平台可能自动保存草稿，提交由你操作。</small>
     <p id="dest"></p><section id="actions"><select aria-label="选择题目"></select><button class="primary" id="start">开始答题</button><button id="stop" disabled>停止</button></section>
     <section id="fillOptions"><label><input type="checkbox" id="fill" checked> 自动打开并填写</label><label><input type="checkbox" id="replace"> 覆盖已有作答</label></section>
+    <div id="review" hidden><p id="summary"></p><section><button type="button" class="primary" id="proceed">确认并打开答题页</button><button type="button" id="cancelRun">取消</button></section></div>
     <output role="status"></output><pre></pre><footer><button id="word" disabled>导出 AI 建议 Word</button><button id="md" disabled>导出 MD</button></footer></dialog>`;
     shadow.appendChild(host);
     const el = s => box.querySelector(s);
@@ -3115,9 +3146,32 @@
         if (!ids.length) {report('所选范围已完成，可选择单题重新生成');return;}
         const fill=allowFill && el('#fill').checked;
         const overwrite=fill && el('#replace').checked && select.value!=='pending';
-        if (!window.confirm('将向 '+c.url+' 发送 '+ids.length+' 道题的文字和选项，每题请求一次，可能计费。'+
-          (fill?(overwrite?'将覆盖已有作答。':'仅填写空白答题框。')+'平台可能自动保存草稿，不自动提交。':'仅生成建议。')+'继续吗？')) return;
-        if(fill && (!target || target.win?.closed)) target=answerTarget(p);
+        const message='将向 '+c.url+' 发送 '+ids.length+' 道题的文字和选项，每题请求一次，可能计费。'+
+          (fill?(overwrite?'将覆盖已有作答。':'仅填写空白答题框。')+'平台可能自动保存草稿，不自动提交。':'仅生成建议。')+'继续吗？';
+        if(fill && !p.live && (!target || target.win?.closed)) {
+          const panel=el('#review');
+          el('#summary').textContent=message;
+          panel.hidden=false;
+          el('#proceed').focus();
+          try {
+            target=await new Promise((resolve,reject)=>{
+              const cancel=()=>resolve(null);
+              el('#cancelRun').onclick=cancel;
+              signal.addEventListener('abort',cancel,{once:true});
+              // Keep window.open in the user click, before any asynchronous work.
+              el('#proceed').onclick=()=>{
+                try {resolve(answerTarget(p));} catch(e){reject(e);}
+              };
+            });
+            if(!target){report('已取消或无法打开答题页');return;}
+          } finally {
+            panel.hidden=true;
+            el('#cancelRun').onclick=el('#proceed').onclick=null;
+          }
+        } else {
+          if(!window.confirm(message))return;
+          if(fill && p.live)target=answerTarget(p);
+        }
         if(fill && !target) throw Error('当前入口无法打开答题页，请先打开题目或取消自动填写');
         const errors=new Set();
         for(const i of ids) {

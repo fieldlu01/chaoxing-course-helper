@@ -60,7 +60,7 @@ node tests/comparison.cjs 61ee61f
 | node tests/bootstrap.cjs | 加载完整脚本，登录页退出、跨框架收题、动态资源、空白题目变更、路由变化，四种窗口宽度下的三个标签页。 |
 | node tests/regression.cjs | 公告、选择、搜索、随堂练习、章节题目、Word 内部 XML、Markdown 和依赖不可用时的回退。 |
 | node tests/downloads.cjs | 29 项下载与兼容性检查。两个预览窗口逆序响应，Edge 接收 PDF、PPTX、MP3、MP4、DOCX 五个合成字节样本。另核对跨 4 MiB 分界的视频拼接、空包、错位、未授权及批阅分区。 |
-| node tests/fill.cjs | 新标签页回填、分段、选项换序、多空、富文本与覆盖控制。 |
+| node tests/fill.cjs | Edge 开启默认弹窗拦截，等待用户激活失效后点击确认。27 项检查涵盖跨页回填、取消、多空、选项换序、模拟 UEditor 同步及隐藏草稿保护。模型与课程均为本地模拟。 |
 | node tests/ai.cjs | 37 项模拟检查。地址、密钥存储、取消、连接错误、输出隔离、断点继续与导出。 |
 
 ## 边界

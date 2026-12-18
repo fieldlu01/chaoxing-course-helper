@@ -1,6 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=require('playwright-core');
 (async()=>{
- const browser=await chromium.launch({channel:'msedge'});
+ const browser=await chromium.launch({channel:'msedge',ignoreDefaultArgs:['--disable-popup-blocking']});
  try{
  const page=await browser.newPage();
  const code=fs.readFileSync('chaoxing-course-downloader.user.js','utf8');
@@ -15,7 +15,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  });
  await page.goto('https://mooc1.chaoxing.com/course');
  const popup=page.waitForEvent('popup',{timeout:10000});
- const n=await page.evaluate(async code=>{
+ const run=page.evaluate(async code=>{
  async function exercise(){
    let count=0;
    function ok(v,m){if(!v)throw Error(m);count++}
@@ -40,6 +40,20 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
    q=setup('<input class="blankInput"><input class="blankInput">');
    ok(fillQuestion(document,q,['错误'],false)==='答题框数量不匹配','length');
    ok(fillQuestion(document,q,['甲','乙'],false)==='已填写'&&area.querySelectorAll('input')[1].value==='乙','blanks');
+   q=setup('<input class="blankInput">');
+   ok(fillQuestion(document,{...q,type:'填空题'},['甲','乙'],false)==='答题框数量不匹配','missing blank');
+   for(const type of ['简答题','论述题']){
+     q=setup('<iframe class="edui-body-frame"></iframe><textarea id="answer1" hidden></textarea>');
+     const body=area.querySelector('iframe').contentDocument.body,field=area.querySelector('textarea');
+     body.contentEditable='true';
+     field.value='草稿';
+     ok(fillQuestion(document,q,parts.vals,false)==='保留已有作答','hidden draft');
+     field.value='';
+     if(type==='论述题')window.UE={instants:{test:{body,sync(){field.value=body.innerHTML}}}};
+     ok(fillQuestion(document,q,parts.vals,false)==='已填写',type);
+     ok(field.value===body.innerHTML && body.querySelectorAll('p').length===4&&!field.value.includes('解析'),type+' sync');
+     delete window.UE;
+   }
    q=setup('<div contenteditable="true"></div>');
    ok(fillQuestion(document,q,['第一段\n第二段 < 3'],true)==='已填写'&&area.querySelectorAll('p').length===2,'rich text');
    q=setup('<div class="answerBg"><span data="A"></span><span class="answer_p">选项甲</span><input type="radio" name="c"></div><div class="answerBg"><span data="B"></span><span class="answer_p">选项乙</span><input type="radio" name="c"></div>');
@@ -60,12 +74,23 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
    for(let i=0;i<100&&start.disabled;i++)await sleep(20);
    ok(!start.disabled,'loaded');
    start.click();
+   ok(!box.querySelector('#review').hidden,'review');
+   box.querySelector('#cancelRun').click();
+   await sleep(20);
+   ok(!start.disabled,'cancel');
+   start.click();
+   await new Promise(resolve=>box.querySelector('#proceed').addEventListener('click',resolve,{once:true}));
    for(let i=0;i<250&&start.disabled;i++)await sleep(40);
    ok(box.querySelector('output').textContent.includes('已填写 1 题'),box.querySelector('output').textContent);
    return count;
  }
  return eval(code.slice(0,code.indexOf('  (function bootstrap()')).replace("mode:'closed'","mode:'open'")+'return ('+exercise.toString()+')();})();');
  },code);
+ const confirm=page.locator('#proceed');
+ await confirm.waitFor({timeout:5000});
+ await page.waitForFunction(()=>!navigator.userActivation.isActive);
+ await confirm.click();
+ const n=await run;
  const tab=await popup;
  assert.equal(await tab.locator('textarea').inputValue(),'第一段\n\n第二段');
  assert.ok(tab.url().includes('/task?workId=888'));assert.deepEqual(errors,[]);

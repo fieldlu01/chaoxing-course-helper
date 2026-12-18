@@ -10,3 +10,8 @@
 - [gandizm/ChaoXingDownload](https://github.com/gandizm/ChaoXingDownload)：章节内不可下载资料的取流思路
 
 [当前版本功能对照及测试记录](compatibility.md)
+
+## 跨页回填与编辑器
+
+- [MDN 的 window.open 说明](https://github.com/mdn/content/blob/main/files/en-us/web/api/window/open/index.md)记录浏览器对用户交互的要求。脚本在确认按钮的点击事件中直接打开新页。
+- [SamBUFF 的章节练习实现](https://github.com/SamBUFF/chaoxing-course-helper/blob/main/scripts/quizcard.mjs)展示了 UEditor 与隐藏答题字段的关联。本项目只同步匹配的编辑器，字段归属不明确时提示人工核对。
