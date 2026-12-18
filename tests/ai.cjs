@@ -59,6 +59,37 @@ const fs=require('node:fs'),{chromium}=require('playwright-core');
  for(const m of ['error','invalid']){mode=m;click('#start');await until(()=>!$ai('#start').disabled);check(/401|未收到有效/.test($ai('output').textContent),m)}
  mode='hang';click('#start');click('#stop');await until(()=>!$ai('#start').disabled);
  check(stop&&$ai('pre').textContent.includes('问题2'),'stop retains');
+ click('#close');await until(()=>!$('#cx-ai'));
+ mode='ok';sent=[];
+ history.replaceState({},'', '/mooc2/work/task?workId=4123');
+ document.body.innerHTML='<h1>待完成练习</h1>'+[1,2,3].map(n=>
+   '<div class="questionLi" data="'+n+'" typename="单选题"><div class="mark_name"><span class="qtContent">测试题'+n+'</span></div>'+
+   '<ul><li role="radio" aria-checked="'+(n===1)+'"><i>A.</i><a class="after">选项甲</a></li><li role="radio"><i>B.</i><a class="after">选项乙</a></li></ul></div>').join('');
+ const active=scanDocument(document).find(x=>x.key==='work:4123');
+ check(active?.status==='部分作答'&&active.questions.length===3,'open work');
+ check(active.questions[0].mine==='A. 选项甲'&&!active.questions[1].mine,'checked only');
+ ingest(active);render();
+ rowEls.get('work:4123').row.querySelector('.ai-action').click();
+ await until(()=>$ai('select').options.length===5);
+ check($ai('select').value==='1'&&!sent.length,'first pending');
+ $ai('select').value='pending';click('#start');await until(()=>!$ai('#start').disabled);
+ check(sent.length===2&&sent[0].data.includes('测试题2')&&sent[1].data.includes('测试题3'),'pending only');
+ check(sent.every(r=>r.data.includes('选项甲')&&r.data.includes('选项乙')&&!r.data.includes('测试题1')),'options and isolation');
+ click('#md');check(md.includes('### 2.')&&md.includes('### 3.')&&!md.includes('测试题1'),'original numbers');
+ check(document.querySelectorAll('[aria-checked=true]').length===1&&!active.questions[1].mine,'no page edits');
+ click('#close');await until(()=>!$('#cx-ai'));sent=[];
+ document.querySelector('[aria-checked=true]').setAttribute('aria-checked','false');
+ const fresh=scanDocument(document).find(x=>x.key==='work:4123');
+ ingest(fresh);render();check(papers.get('work:4123').status==='未作答','clear answer');
+ rowEls.get('work:4123').row.querySelector('.ai-action').click();
+ await until(()=>$ai('select').options.length===5);
+ click('#start');await until(()=>!$ai('#start').disabled);
+ check(sent.length===1&&sent[0].data.includes('测试题1'),'fully unanswered AI');
+ blob=null;
+ await runPaperTask('work:4123',{format:'docx',fields:{stem:true,mine:true,correct:true}});
+ const blankXML=await window.xmlOf(Array.from(new Uint8Array(await blob.arrayBuffer())));
+ check(blankXML.includes('测试题3')&&blankXML.includes('B. 选项乙')&&blankXML.includes('未作答')&&blankXML.includes('未识别到标准答案')&&!blankXML.includes('简要解析'),'unanswered Word');
+ check(sent.length===1,'ordinary export does not call AI');
  $ai('#url').value='https://other.test';$ai('#url').dispatchEvent(new Event('input'));check(!$ai('#key').value,'changed address');
  click('#reset');check(!settings[AI_STORAGE]&&!aiSession,'forget');
  return count;

@@ -1,6 +1,15 @@
-# 学习通课程资源助手 · 兼容性检查
+# 兼容性与验证记录 · 1.1.0.3
 
-2026-12-17，1.1.0.2 与发布前 Gitee master 的 [b263582](https://gitee.com/fieldlu/chaoxing-course-helper/commit/b26358241c56bbb727985c34c26790a7fcf6897b) 对照。基线脚本版本为 1.1.0.1。
+2026-12-18 · [使用指南](../README.md) · [更新日志](../CHANGELOG.md)
+
+## 未作答页面
+
+| 来源 | 读取路径 | 验证重点 |
+|---|---|---|
+| [SamBUFF 作业页](https://github.com/SamBUFF/chaoxing-course-helper/blob/HEAD/scripts/chaoxing.mjs) | 作业入口保留 task 地址。编辑页从 questionLi、qtContent、answerBg 读取题干和选项。 | 未提交时不依赖批阅记录，批阅页照常读取。 |
+| [编辑页选项解析](https://github.com/chenhuilin2/chaoxing-work-export/blob/HEAD/src/extractors/option-parser.ts) | 优先读原有选项容器，缺失时识别 radio、checkbox、option 语义和 addChoice 标记。 | 未勾选时保留全部选项，已勾选时区分个人作答。 |
+| [随堂练习与移动端结构](https://github.com/strawberry-little-bear/auto-chaoxing/blob/HEAD/app/chaoxing.py) | 进行中优先读取 quizDetail2，已结束优先读取 getAnswerResult。兼容 questionlist 和 questionList。 | 区分选项数组与标答。只读取开放内容，不调用提交接口。 |
+| 本脚本的页面补收 | 页面、框架或动态加载的题目可进入列表。当前页内容优先于旧的作答快照。 | 验证空白卷、部分作答、取消选择、单题与批量筛选、Word 字段隔离。 |
 
 ## GitHub 参考与实现
 
@@ -28,16 +37,29 @@
 
 在项目根目录运行。使用 Edge、Node.js、playwright-core 1.66.0、docx 7.1.0 和 jszip 3.10.2。测试使用模拟页面与响应，不要求账号或密钥。
 
+```sh
+npm install --no-save --package-lock=false playwright-core@1.66.0 docx@7.1.0 jszip@3.10.2
+node --check chaoxing-course-downloader.user.js
+node tests/regression.cjs
+node tests/bootstrap.cjs
+node tests/ai.cjs
+node tests/downloads.cjs
+node tests/comparison.cjs 61ee61f
+```
+
+历史对比需本地存在 61ee61f。仅检查当前文件时可以省略该参数。
+
 | 命令 | 验证内容 |
 |---|---|
-| node tests/comparison.cjs b263582 | 同一组 91 项样例。原版通过 67 项，修订版通过 91 项。含 Word、Markdown 各 15 种非空字段组合。新增样例针对已知缺陷，数字不表示真实课程成功率。 |
-| node tests/bootstrap.cjs | 加载完整脚本，登录页退出、跨框架收题、动态资源、路由变化，四种窗口宽度下的三个标签页。 |
+| node tests/comparison.cjs 61ee61f | 同一组 100 项样例。1.1.0.2 通过 92 项，1.1.0.3 通过 100 项。含 Word、Markdown 各 15 种非空字段组合。新增样例针对已知缺陷，数字不表示真实课程成功率。 |
+| node tests/bootstrap.cjs | 加载完整脚本，登录页退出、跨框架收题、动态资源、空白题目变更、路由变化，四种窗口宽度下的三个标签页。 |
 | node tests/regression.cjs | 公告、选择、搜索、随堂练习、章节题目、Word 内部 XML、Markdown 和依赖不可用时的回退。 |
-| node tests/downloads.cjs | 28 项下载与兼容性检查。两个预览窗口逆序响应，Edge 接收 PDF、PPTX、MP3、MP4、DOCX 五个合成字节样本。另核对跨 4 MiB 分界的视频拼接、空包、错位、未授权及批阅分区。 |
-| node tests/ai.cjs | 26 项模拟检查。地址、密钥存储、取消、连接错误、输出隔离、断点继续与导出。 |
+| node tests/downloads.cjs | 29 项下载与兼容性检查。两个预览窗口逆序响应，Edge 接收 PDF、PPTX、MP3、MP4、DOCX 五个合成字节样本。另核对跨 4 MiB 分界的视频拼接、空包、错位、未授权及批阅分区。 |
+| node tests/ai.cjs | 37 项模拟检查。地址、密钥存储、取消、连接错误、输出隔离、断点继续与导出。 |
 
 ## 边界
 
+- 未作答筛选以实际读到的作答为准。隐藏答案、分屏分页、富文本输入或题序变化可能导致识别不完整。
 - 未登录真实课程。课程模板按已知结构识别，无法据此承诺所有历史版本、学校定制页面、手机端或后续改版可用。资料区沿用最多 40 个目录，章节沿用首张加最多 8 张后续卡片，同源页面向下扫描 4 层。
 - 下载样本用于校验传输、命名与内容一致性，未用真实大文件、加密流或浏览器下载管理器验证。浏览器接管后需在下载列表确认结果。平台登录、权限、验证码和有效期要求仍然适用。
 - 未调用真实 AI 服务。模型仅处理文字，依赖图片、公式和上下文的试题需人工复核。关闭对话框会丢弃未导出的建议。接口服务方会收到题干和选项，使用前请核对其中是否含个人信息。

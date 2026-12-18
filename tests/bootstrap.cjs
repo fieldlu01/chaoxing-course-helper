@@ -29,6 +29,17 @@ const fs=require('node:fs'),{chromium}=require('playwright-core'),assert=require
  await page.getByRole('button',{name:'AI 答题',exact:true}).click();
  await page.keyboard.press('Escape');
  await page.waitForTimeout(100);
+ await page.evaluate(()=>{
+   const section=document.createElement('div');
+   section.innerHTML='<div class="questionLi"><div class="mark_name">电机测试</div><div class="answerBg"><span data="A"></span><span class="answer_p">交流</span><input type="radio" value="A"></div></div>';
+   document.body.appendChild(section);
+ });
+ await page.locator('.stt').filter({hasText:'未作答'}).first().waitFor({state:'attached'});
+ await page.locator('#collapse').click();
+ await page.locator('input[type=radio]').check();
+ await page.locator('#fab').click();
+ await page.waitForFunction(()=>document.querySelector('#cxdl-host').shadowRoot.querySelectorAll('.stt').length===2 &&
+   !document.querySelector('#cxdl-host').shadowRoot.querySelector('.list').textContent.includes('未作答'));
  await page.locator('[data-t="docs"]').click();
  await page.evaluate(()=>{
    const link=document.createElement('a');link.href='/课件.xlsx';link.textContent='课件.xlsx';

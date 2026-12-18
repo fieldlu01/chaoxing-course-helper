@@ -85,6 +85,9 @@ const fs=require('node:fs'),{chromium}=require('playwright-core'),assert=require
  check(parseWorkQuestions('<div class="questionLi"><div class="mark_name">问题</div><ul class="mark_letter"><li>A. 甲</li></ul></div>')[0].options[0].text==='甲','letter');
  const q=quizQuestions({data:{questionList:[{type:1,answer:[{name:'A',content:'甲'},{name:'B',content:'乙'}],personAnswer:{myoption:'A'}}]}})[0];
  check(!q.correct&&q.mine==='A. 甲','options not answers');
+ const pendingChapter=html('<div class="TiMu"><div class="Zy_TItle"><i>7</i>【单选题】未答章节</div><ul class="Zy_ulTop"><li><i>A</i><a>甲</a></li><li><i>B</i><a>乙</a></li></ul></div>');
+ const q7=parseWorkQuestions(pendingChapter)[0];
+ check(q7.no===7&&q7.options.length===2&&!q7.mine&&!q7.correct,'legacy pending chapter');
  const graded='<div class="mark_item"><div class="mark_name">单选</div><ul class="mark_letter"><li>A. 甲</li><li>B. 乙</li></ul><div class="mark_answer"><div class="mark_key"><div class="colorDeep"><span class="stuAnswerContent">B</span></div><div class="colorGreen"><span class="stuAnswerContent">A</span></div></div></div><div class="analysisDiv"><p class="qtAnalysis">理由</p></div></div>';
  getDoc=async()=>html(graded);
  const hw={name:'作业',source:'work',url:'/work/view?workId=3',key:'work:3'};

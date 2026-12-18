@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.1.0.2
-// @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word 或 Markdown、自定义 AI 答题建议
+// @version      1.1.0.3
+// @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word 或 Markdown、支持未作答题目与自定义 AI 答题建议
 // @license      AGPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
 // @copyright    2026 WorkBuddy (AGPL-3.0)
@@ -41,7 +41,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.1.0.2';
+  const VERSION = '1.1.0.3';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -255,6 +255,11 @@
   if (!IS_COURSE) return;
 
   const seenSig = new Set();
+  // 见 docs/compatibility.md 的作业编辑页与旧版题目结构对照。
+  const QUESTION_ROWS = '.TiMu,.questionLi,.mark_item,.u-questionItem,.questionItem,.Py-mian1,.question-item,.question-box,.exam-question,.topic-item,.question:has(.question-title,.topic-title)';
+  const EDIT_OPTIONS = '.qtDetail li,li[onclick*="addChoice"],li[role="radio"],li[role="checkbox"],li[role="option"],.topic-option-list li,.options li,.option-list .option,.answer-option,.options .option';
+  const pendingWork = status => /未答|未作答|待作答|未完成|待完成|待做|未做|未提交|待提交|进行中|重做|待答|未交|待交|作答中|未开始/.test(status || '');
+
 
   function pushItem(list, item) {
     const name = String(item.name || '').trim();
@@ -264,7 +269,7 @@
       : item.dataId ? 'data:' + item.dataId
         : 'url:' + (item.link || name));
     const sig = key + '|' + name + (item.questions?.length ? '|questions' : '');
-    if (seenSig.has(sig)) return;
+    if (!item.live && seenSig.has(sig)) return;
     seenSig.add(sig);
     if (item.kind === 'paper') {
       list.push({
@@ -272,7 +277,7 @@
         link: item.link || '', kind: 'paper', duration: 0,
         status: item.status || '', source: item.source || 'task',
         paperType: item.paperType || '', workid: item.workid || '',
-        chapter: item.chapter, sectionKey: item.sectionKey,
+        chapter: item.chapter, sectionKey: item.sectionKey, live:!!item.live,
         knowledgeid: item.knowledgeid || '', questions: item.questions || null
       });
       return;
@@ -388,26 +393,34 @@
       activityItems(doc).forEach((it) => pushItem(list, it));
     }
 
-    // ⑥ 当前框架本身就是「已批阅测验/作业」页面：题目直接就在 DOM 里
-    try {
-      if (doc.querySelectorAll('.TiMu, .questionLi, .mark_item, .u-questionItem, .questionItem, .Py-mian1').length) {
-        const qs = parseWorkQuestions(doc);
-        const heading = Array.from(doc.querySelectorAll('.mark_title, .mark_name, .chapterTitle, .prev_title, h1, h2'))
-          .find(el => !el.closest('.TiMu,.questionLi,.mark_item,.questionItem,.u-questionItem,.Py-mian1'));
-        const head = (heading?.textContent || doc.title || '')
-          .replace(/已完成|查看已批阅作业|\s+/g, ' ').trim();
-        const wkey = workKeyFromDoc(doc);
-        if (wkey && qs.length) {
-          pushItem(list, {
-            key: 'work:' + wkey,
-            name: head.slice(0, 60) || '章节测验',
-            kind: 'paper', paperType: '章节测验',
-            workid: wkey, knowledgeid: readCtx(doc.URL).chapterid || pageChapterId(), status: qs.some(q => q.mine) ? '已作答' : '',
-            source: 'chapter', questions: qs, sectionKey: 'chwork:'
-          });
-        }
+    // 答题页和批阅页共用题目解析。未填写的题也有独立题干和选项。
+    if (doc.querySelector(QUESTION_ROWS)) {
+      const qs = parseWorkQuestions(doc);
+      const heading = Array.from(doc.querySelectorAll('.mark_title,.work_title,.mark_name,.chapterTitle,.prev_title,h1,h2'))
+        .find(el => !el.closest(QUESTION_ROWS));
+      const head = (heading?.textContent || doc.title || '').replace(/已完成|查看已批阅作业|\s+/g, ' ').trim();
+      const url = new URL(doc.URL || location.href,location.href);
+      const wid = workKeyFromDoc(doc) || doc.querySelector('input[name="workId" i],input#workId,input#workid')?.value || '';
+      const active = url.searchParams.get('activeId') || '';
+      const quiz = /^\d+$/.test(active) && /quiz|answerQuestion/i.test(url.pathname);
+      const work = /\/work\/(?:task|view|edit|doHomeWork|phone\/doHomeWork)/i.test(url.pathname);
+      const editable = !!doc.querySelector('textarea, .answerBg, input[type=radio], input[type=checkbox], [onclick*="addChoice"],[role=radio],[role=checkbox], [contenteditable=true]');
+      const kid = readCtx(doc.URL).chapterid || pageChapterId();
+      if (qs.length && (wid || quiz || work || editable || /work|quiz|question/i.test(url.pathname))) {
+        const kind = quiz ? '随堂练习' : work ? '作业' : wid ? '章节测验' : '当前页题目';
+        const answered = qs.filter(q=>q.mine).length;
+        const marked = qs.some(q=>q.correct || q.analysis) || doc.querySelector('.Py_answer,.mark_answer,.newAnswerBx');
+        const status = answered === qs.length ? '已作答' : answered ? '部分作答' : marked ? '已批阅' : '未作答';
+        const pageKey = [url.pathname,kid,head,qs[0].stem.slice(0,80)].join('|');
+        const key = quiz ? 'quiz:'+active : wid ? 'work:'+wid : 'page:'+Array.from(pageKey).reduce((n,ch)=>(Math.imul(n,31)+ch.codePointAt(0))>>>0,0);
+        pushItem(list, {
+          key, name:head.slice(0,80) || kind, kind:'paper', paperType:kind, live:true,
+          workid:work || quiz ? '' : wid, knowledgeid:kid, status, questions:qs,
+          source:quiz?'quiz':work?'work':wid?'chapter':'page',
+          sectionKey:quiz?'paper:quiz':work?'paper:work':'chwork:'+kid, chapter:chapterPaths.get(kid) || kind
+        });
       }
-    } catch (e) { /* 忽略 */ }
+    }
 
     return list;
   }
@@ -420,7 +433,7 @@
       const j = u.match(/[?&]jobid=work-([0-9a-f]{32})/i);
       if (j) return j[1].toLowerCase();
       const work = u.match(/[?&]workId=([0-9a-f]{32}|[0-9]+)(?:[&#]|$)/i);
-      if (work && !/\/work\/(view|task)/i.test(u)) return work[1].toLowerCase();
+      if (work) return work[1].toLowerCase();
     } catch (e) { /* 忽略 */ }
     return '';
   }
@@ -565,6 +578,8 @@
 
     let timer = 0;
     const schedule = () => { clearTimeout(timer); timer = setTimeout(report, SCAN_DEBOUNCE); };
+    document.addEventListener('change',schedule,true);
+    document.addEventListener('input',schedule,true);
     report();
     [1200, 3000, 7000].forEach((t) => setTimeout(report, t));
     try { new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* 忽略 */ }
@@ -860,7 +875,7 @@
     return fetchCards(c, { id: kid, name: kid });
   }
 
-  // /mooc-ans/api/work：带齐 ktoken/enc 才会 302 到「已批阅作业」题目页
+  // 由课程卡片提供测验入口，兼容平台返回的答题页和批阅页。
   function workApiUrl(c, p, rec) {
     const wid = String(p.workid || '');
     if (!wid) return '';
@@ -902,11 +917,11 @@
     const html = r.text || '';
     if (!html) throw new Error('测验接口无返回');
     if (html.length < 5000 && /没有权限|无权限|\[3004\]/.test(html)) {
-      throw new Error('该测验没开放查看（需先作答或已过期）');
+      throw new Error('该测验暂不可读，请检查登录状态与开放时间');
     }
     const qs = parseWorkQuestions(html);
-    if (!qs.length) throw new Error('未解析到题目');
-    return qs.map((q, i) => Object.assign({}, q, { no: i + 1 }));
+    if (!qs.length) throw new Error('未读取到题目，请打开已开放的章节答题页并刷新');
+    return qs.map((q, i) => ({...q, no:q.no || i+1}));
   }
 
 
@@ -919,8 +934,8 @@
     if (doc.defaultView) doc = doc.cloneNode(true);
     stripTags(doc);
     const out = [];
-    doc.querySelectorAll('.TiMu, .questionLi, .mark_item, .u-questionItem, .questionItem, .Py-mian1').forEach((node, i) => {
-      if (node.querySelector('.TiMu, .questionLi, .mark_item, .u-questionItem, .questionItem, .Py-mian1')) return;
+    doc.querySelectorAll(QUESTION_ROWS).forEach((node, i) => {
+      if (node.querySelector(QUESTION_ROWS)) return;
       const q = readWorkQuestion(node, i);
       if (q && (q.stem || (q.options || []).length)) out.push(q);
     });
@@ -949,7 +964,7 @@
   }
 
   function readWorkQuestion(node, i) {
-    const titleEl = node.querySelector('.mark_name .qtContent') || node.querySelector('.Zy_TItle, .TiMu_title, .question-title, .seeTitle, .Py-m1-title, .mark_name, .titleBox') || node;
+    const titleEl = node.querySelector('.mark_name .qtContent') || node.querySelector('.Zy_TItle, .TiMu_title, .question-title, .seeTitle, .Py-m1-title, .mark_name, .titleBox, .topic-title, .topic-title-con, .topic-txt, .question-name') || node;
     const titleText = (titleEl.textContent || '').replace(/\s+/g, ' ').trim();
     let typeName = node.getAttribute('typename') || '';
     const tm = titleText.match(/【\s*([^】]{1,12})\s*】/);
@@ -963,6 +978,7 @@
     }
 
     const clone = titleEl.cloneNode(true);
+    clone.querySelectorAll(EDIT_OPTIONS+',textarea,input,select,button,[contenteditable=true],.editor,.answer-box').forEach(el=>el.remove());
     clone.querySelectorAll('.Py_answer,.mark_answer,.answerCon,.myAnswer,.correctAnswer,.newAnswerBx,.answerDet,.answer-detail,.answerDetail,.analysis,.Py_analysis,.answerAnalysis,.Py_answer2,.Zy_ulTop,.answerList,.optionList,.option-list,.mark_key,.answerBg,.mark_letter,.analysisDiv,.qtAnalysis,.mark_analysis,.correctAnswerBx,.myAnswerBx,.answerKeyBx,.analysisBx,.my-answer,.correct-answer,[data-role="correct-answer"],[data-role="user-answer"],[data-role="analysis"]').forEach(n=>n.remove());
     Array.from(clone.querySelectorAll('i')).forEach((n) => {
       if (/^\s*\d+\s*$/.test(n.textContent || '')) n.remove();
@@ -971,10 +987,11 @@
 
     const optionRows = Array.from(node.querySelectorAll('.Zy_ulTop > li, .answerList > li, .optionList > li, .option-list > li, ul.mark_letter > li, .answerBg'))
       .filter(li => !li.parentElement.closest('.answerBg, .Zy_ulTop > li,.answerList > li,.optionList > li,.option-list > li,ul.mark_letter > li'));
-    const optionData = optionRows.map(li => {
-      const marker = li.querySelector('span[data],.num_option,.num_option_dx,.option-letter,.optionLetter,.letter,em[id-param],em[data-value],i');
-      let name = (marker?.getAttribute('data') || marker?.textContent?.trim() || marker?.getAttribute('data-value') || marker?.getAttribute('id-param') || '').replace(/[、.．：:\s]/g, '');
-      const body = li.querySelector('.answer_p,a') || li;
+    if (!optionRows.length) optionRows.push(...Array.from(node.querySelectorAll(EDIT_OPTIONS)).filter(li=>!li.parentElement.closest(EDIT_OPTIONS)));
+    const optionData = optionRows.map((li,index) => {
+      const marker = li.querySelector('span[data],.option-index,.option-label,.option-name,.num_option,.num_option_dx,.option-letter,.optionLetter,.letter,em[id-param],em[data-value],i');
+      let name = (marker?.getAttribute('data') || marker?.getAttribute('data-option') || marker?.textContent?.trim() || marker?.getAttribute('data-value') || marker?.getAttribute('id-param') || '').replace(/[、.．：:\s]/g, '');
+      const body = li.querySelector('.answer_p,.option-content,.option-text,a.after,a') || li;
       const copy = body.cloneNode(true);
       if (marker && marker !== body && body.contains(marker)) {
         const idx = Array.from(body.querySelectorAll('*')).indexOf(marker);
@@ -983,6 +1000,10 @@
       let text = domToText(copy).replace(/\s+/g, ' ').trim();
       const prefix = text.match(/^([A-Z])[.、．]\s*/);
       if (prefix && !name) { name = prefix[1]; text = text.slice(prefix[0].length); }
+      if (!name) {
+        const value = li.querySelector('input[type=radio],input[type=checkbox]')?.value || '';
+        name = /^[A-Z]$/.test(value) ? value : String.fromCharCode(65+index);
+      }
       return {name, text};
     });
     const options = optionData.filter(o=>o.text);
@@ -1055,7 +1076,7 @@
     });
     if (unanswered) mine = '';
     if (!unanswered && !mine && options.length) {
-      const selected = optionRows.filter(li => li.classList.contains('is-checked') ||
+      const selected = optionRows.filter(li => li.matches('.is-checked,[aria-checked=true]') ||
         li.querySelector('input[type=radio]:checked, input[type=checkbox]:checked, [aria-checked=true]'));
       const marks = selected.map(li => optionData[optionRows.indexOf(li)].name);
       if (marks.length && marks.every(m => options.some(o => o.name && o.name === m))) mine = answerValue(marks.join(''));
@@ -1063,11 +1084,17 @@
       const input = id && node.ownerDocument.getElementById('answer'+id);
       if (!mine && input && /^[A-Z,，、 ]+$/.test(input.value || '')) mine = answerValue(input.value);
     }
+    if (!mine && !options.length) {
+      const written = Array.from(node.querySelectorAll('textarea[name^="answer"], .blankInput, .answer-box textarea, .answer-area textarea'))
+        .filter(el=>!el.closest('.analysis,.answerAnalysis,.correctAnswerBx,.mark_answer'))
+        .map(el=>String(el.value || '').trim());
+      if (written.some(Boolean)) mine = written.length===1 ? written[0] : written.map((v,i)=>(i+1)+') '+(v||'—')).join('；');
+    }
     const an = node.querySelector('.qtAnalysis,.mark_analysis,.analysisBx .answerCon,.answerKeyBx .answerCon,.analysisContent,.answer-analysis,[data-role="analysis"],.analysis, .Py_analysis, .answerAnalysis, .Py_answer2');
     if (an) analysis = domToText(an).replace(/^【?\s*(?:答案解析|解析)\s*】?\s*[：:]?/, '').replace(/\s+/g, ' ').trim();
 
     const numEl = titleEl.querySelector('i');
-    const no = Number((numEl && numEl.textContent || '').trim()) || (i + 1);
+    const no = Number(node.getAttribute('data-sequence')) || Number((numEl?.textContent || '').trim().replace(/[.、．]$/,'')) || (i + 1);
     return {
       no,
       type: typeName + (score ? '（' + score + ' 分）' : ''),
@@ -1228,7 +1255,7 @@
   const CACHE_TTL = 6 * 3600 * 1000;
 
   function cacheKey(cid, c = ctx()) {
-    return ['scan2', cid, c.clazzid, c.cpi || hiddenVars().cpi || ''].join(':');
+    return ['scan3', cid, c.clazzid, c.cpi || hiddenVars().cpi || ''].join(':');
   }
 
   function saveCache(cid, c) {
@@ -1265,6 +1292,7 @@
         docs: merge(old.docs, Array.from(docs.values())),
         videos: merge(old.videos, Array.from(videos.values())),
         papers: merge(old.papers, Array.from(papers.values()), paperCanon)
+          .filter(p=>!p.live && p.source!=='page')
           .map(p => c?.cpi ? p : { ...p, questions: null })
       });
     } catch (e) { /* 忽略 */ }
@@ -1489,7 +1517,7 @@
     } catch (e) { arr = null; }
 
     if (onLabel) onLabel('读取随堂练习…');
-    if (arr) {
+    if (arr?.length) {
       arr.forEach(take);
     } else {
       // ② 老版活动页是服务端渲染的，退回 DOM 解析
@@ -1582,16 +1610,18 @@
     const out = [];
     doc.querySelectorAll('li[data]').forEach((li) => {
       const url = li.getAttribute('data') || '';
-      if (!/workId=\d+/.test(url)) return;
+      const id = url.match(/[?&]workId=([a-z0-9_-]+)/i)?.[1];
+      if (!id) return;
       const name = (li.querySelector('.overHidden2') || {}).textContent;
-      const status = (li.querySelector('.status') || {}).textContent;
+      const status = (li.querySelector('.status,.workStatus,.work-status') || {}).textContent || li.getAttribute('data-status') || '';
       out.push({
-        key: 'work:' + (url.match(/workId=(\d+)/) || [])[1],
+        key: 'work:' + id,
         name: (name || '未命名作业').trim(),
         kind: 'paper',
         paperType: '作业',
         status: (status || '').trim(),
-        url: url.replace(/\/task\?/, '/view?'),
+        taskUrl: url,
+        url: pendingWork(status) ? url : url.replace(/\/task\?/, '/view?'),
         sectionKey: 'paper:work',
         chapter: '作业',
         order: 0,
@@ -1711,7 +1741,7 @@
         workid: raw.workid || '',
         activeId: raw.activeId || '',
         knowledgeid: raw.knowledgeid || '',
-        questions: raw.questions || null,
+        questions: raw.questions || null, live:!!raw.live,
         sectionKey: raw.sectionKey || (isQuiz ? 'paper:quiz' : (isChapter ? 'chwork' : 'paper:task')),
         chapter: raw.chapter || (isQuiz ? '随堂练习' : (isChapter ? '章节测验' : '任务')),
         order: raw.order != null ? raw.order : (isQuiz ? 2 : 3),
@@ -1841,7 +1871,9 @@
       }
     }
     if (old) {
-      old.status = p.status || old.status;
+      if (!old.live || p.live) old.status = p.status || old.status;
+      if (p.taskUrl) old.taskUrl = p.taskUrl;
+      if (p.live) old.live = true;
       old.url = p.url || old.url;
       // 同一随堂练习常被「活动列表接口」和「页内 DOM」各报一次：接口名带「11-23 16:29」，
       // 页内只有「11-23」。保留更长（信息更全）的那条，避免出现「3 11-23」+「3 11-23 16:29」两行。
@@ -1849,8 +1881,8 @@
       if (p.paperType) old.paperType = p.paperType;
       if (p.workid) old.workid = p.workid;
       if (p.knowledgeid) old.knowledgeid = p.knowledgeid;
-      if (p.questions?.length && (!old.questions?.length ||
-          ['mine','correct','analysis'].every(k => p.questions.filter(q=>q[k]).length >= old.questions.filter(q=>q[k]).length))) {
+      if (p.questions?.length && (p.live || !old.questions?.length || (!old.live &&
+          ['mine','correct','analysis'].every(k => p.questions.filter(q=>q[k]).length >= old.questions.filter(q=>q[k]).length)))) {
         old.questions = p.questions;
       }
       const generic = !p.chapter || p.chapter === '章节测验' || p.chapter === '题目';
@@ -2335,18 +2367,18 @@
     }).join('、');
   }
 
-  function quizQuestions(json) {
+  function quizQuestions(json, editing=false) {
     const d = quizValue(json?.data ?? json);
-    const list = quizValue(d?.questionList ?? d?.questions);
+    const list = quizValue(d?.questionList ?? d?.questionlist ?? d?.questions);
     if (!Array.isArray(list) || !list.length) throw new Error('未读取到随堂练习题目，请检查登录状态和结果页是否开放');
     return list.map((q,i) => {
       if (!q || typeof q !== 'object' || Array.isArray(q)) throw new Error('第 ' + (i+1) + ' 题格式异常');
-      const type = q.typeName || QUIZ_TYPE[q.type] || ('题型' + (q.type ?? '未知'));
+      const type = q.typeName || QUIZ_TYPE[q.type ?? q.questionType] || ('题型' + (q.type ?? '未知'));
       const legacy = quizValue(q.answer);
-      const optionAnswer = /单选|多选|判断/.test(type) && Array.isArray(legacy) &&
-        legacy.some(o=>o && typeof o === 'object' && (o.name || o.label) && (o.content || o.text));
+      const optionAnswer = /单选|多选|判断/.test(type) && Array.isArray(legacy) && (editing ||
+        legacy.some(o=>o && typeof o === 'object' && (o.name || o.label) && (o.content || o.text)));
       const opts = quizOptions(q.options ?? q.optionList ?? (optionAnswer ? legacy : []));
-      const options = /单选|多选|判断/.test(type) ? opts : [];
+      const options = /单选|多选|判断/.test(type) || (editing && opts.length>1) ? opts : [];
       const read = v => quizAnswer(v, options);
       let correct = read(q.rightAnswer) || read(q.correctAnswer) || read(q.standardAnswer) || (optionAnswer ? '' : read(q.answer));
       if (!correct) correct = options.filter(o => o.marked).map(o => read(o.name)).join('、');
@@ -2354,9 +2386,9 @@
       correct = correct.replace(/第(\d+)空\s*[：:]?\s*/g, (_, n, pos) => (pos ? '；' : '') + n + ') ');
       return {
         no: q.sequence || i + 1, type: type + (q.score ? '（' + q.score + ' 分）' : ''),
-        stem: htmlToText(q.content ?? q.title), options, correct,
+        stem: htmlToText(q.content ?? q.title ?? q.questionContent ?? q.question), options, correct:editing?'':correct,
         mine: read(q.personAnswer) || read(q.studentAnswer),
-        analysis: htmlToText(q.answerAnalysis ?? q.analysis)
+        analysis: editing?'':htmlToText(q.answerAnalysis ?? q.analysis)
       };
     });
   }
@@ -2868,8 +2900,9 @@
     el('#close').onclick=()=>dialog.close();
     dialog.onclose=()=>{controller?.abort();host.remove();};
     el('#stop').onclick=()=>controller?.abort();
+    const numberOf = i=>questions[i]?.no || i+1;
     const draw=()=>{
-      el('pre').textContent=Array.from(answers,([i,a])=>(i+1)+'. '+questions[i].stem+'\nAI 建议：'+a).join('\n\n');
+      el('pre').textContent=Array.from(answers,([i,a])=>numberOf(i)+'. '+questions[i].stem+'\nAI 建议：'+a).join('\n\n');
       el('pre').scrollTop=el('pre').scrollHeight;
       el('#md').disabled=el('#word').disabled=!answers.size;
     };
@@ -2885,12 +2918,14 @@
           report('测试连接中…'); await askAI(c,null,signal); report('连接成功，模型已返回文本'); return;
         }
         if (!questions?.length) throw Error('没有可读取的题目');
-        const ids=select.value==='all'?questions.map((_,i)=>i).filter(i=>!answers.has(i)):[Number(select.value)];
-        if (!ids.length) {report('整卷已完成，可选择单题重新生成');return;}
+        const ids = ['all','pending'].includes(select.value)
+          ? questions.map((_,i)=>i).filter(i=>!answers.has(i) && (select.value==='all' || !questions[i].mine))
+          : [Number(select.value)];
+        if (!ids.length) {report('所选范围已完成，可选择单题重新生成');return;}
         if (!window.confirm('将向 '+c.url+' 发送 '+ids.length+' 道题的文字和选项，每题请求一次，可能计费。继续吗？')) return;
         for(const i of ids) {
           if(signal.aborted) throw Error('已停止');
-          report('正在生成第 '+(i+1)+' 题 · 已完成 '+answers.size+'/'+questions.length);
+          report('正在生成第 '+numberOf(i)+' 题 · 已完成 '+answers.size+'/'+questions.length);
           const result=await askAI(c,questions[i],signal);
           if(signal.aborted) throw Error('已停止');
           answers.set(i,result);draw();
@@ -2903,7 +2938,7 @@
     el('#start').onclick=()=>run(false);
     async function download(word) {
       const rows=Array.from(answers).sort((a,b)=>a[0]-b[0]).map(([i,a])=>({
-        no:i+1,type:questions[i].type,stem:questions[i].stem,options:questions[i].options,ai:a
+        no:numberOf(i),type:questions[i].type,stem:questions[i].stem,options:questions[i].options,ai:a
       }));
       const name=(p.name || '题目').replace(/[\\/:*?"<>|]/g,'_').slice(0,60)+' - AI 建议';
       const paper={name,paperType:p.paperType}, fields={stem:true,ai:true};
@@ -2917,9 +2952,17 @@
       report('正在读取题目…');el('#start').disabled=true;
       loadPaperQuestions(p,{}).then(({questions:qs})=>{
         questions=qs;
-        qs.forEach((q,i)=>select.add(new Option('第 '+(i+1)+' 题',String(i))));
-        select.value='0';el('#start').disabled=false;
-        report('共 '+qs.length+' 题，默认仅生成第 1 题');
+        const missing = qs.filter(q=>!q.mine).length;
+        if (missing) select.add(new Option('仅未作答（'+missing+'）','pending'));
+        qs.forEach((q,i)=>select.add(new Option('第 '+numberOf(i)+' 题'+(!q.mine?' · 未作答':''),String(i))));
+        select.value=String(Math.max(0,qs.findIndex(q=>!q.mine)));
+        el('#start').disabled=false;
+        select.onchange=()=>{
+          const q=qs[Number(select.value)];
+          report(q ? '第 '+numberOf(Number(select.value))+' 题 / 共 '+qs.length+' 题 · '+q.stem.slice(0,120) :
+            (select.value==='pending'?'仅处理未识别到个人作答的 '+missing+' 题':'共 '+qs.length+' 题')+'，自动跳过已生成的建议');
+        };
+        select.onchange();
       }).catch(e=>report(cleanErr(e)));
     }
   }
@@ -2928,7 +2971,9 @@
     let questions = [];
     let coverage = '';
 
-    if (p.source === 'chapter' || (p.workid && p.source !== 'quiz')) {
+    if (p.live && p.questions?.length) {
+      questions = p.questions;
+    } else if (p.source === 'chapter' || (p.workid && p.source !== 'quiz')) {
       // 章节测验 / 课内作业：走 /mooc-ans/api/work 拿到整张卷子
       if (p.questions && p.questions.length) {
         questions = p.questions;
@@ -2949,20 +2994,38 @@
     } else if (p.source === 'quiz') {
       const activeId = quizKeyOf(p).slice(5);
       if (!activeId) throw new Error('缺少随堂练习 id');
-      const r = await httpGet('https://mobilelearn.chaoxing.com/v2/apis/studentQuestion/getAnswerResult?activeId=' + activeId);
-      const json = parseJson(r.text);
-      if (json && json.__html) throw new Error('随堂练习接口返回网页，先刷新或重新登录');
-      questions = quizQuestions(json);
-    } else {
-      const doc = await getDoc(paperUrl(p));
-      const text = domToText(doc.body || doc.documentElement);
-      if (/\[3004\]|没有此页面访问权限/.test(text)) {
-        throw new Error(p.source === 'exam' ? '网页端取不到试卷（多为仅限手机 APP 或未开放查看）' : '没有查看权限（需先完成作答）');
+      const root = 'https://mobilelearn.chaoxing.com/v2/apis/';
+      const detail = root+'quiz/quizDetail2?'+new URLSearchParams({
+        activeId,moreClassAttendEnc:'',DB_STRATEGY:'PRIMARY_KEY',STRATEGY_PARA:'activeId'
+      });
+      const result = root+'studentQuestion/getAnswerResult?activeId='+activeId;
+      for (const url of pendingWork(p.status) ? [detail,result] : [result,detail]) {
+        try {
+          const r = await httpGet(url);
+          const json = parseJson(r.text);
+          if (r.status >= 400 || json?.__html || [false,0,'0'].includes(json?.result)) continue;
+          const rows = quizQuestions(json,url===detail);
+          if (rows.some(q=>q.stem || q.options.length || q.mine || q.correct)) {
+            questions=rows;
+            if (rows.some(q=>q.stem) || (fields.correct || fields.mine) && url===result) break;
+          }
+        } catch { /* 不同版本可能只提供其中一个入口 */ }
       }
-      const parsed = parseWorkQuestions(doc);
-      const plain = splitQuestions(text);
-      questions = parsed.length >= plain.length ? parsed : plain;
-      if (!questions.length) throw new Error('未识别到题目，请先在网页打开已批阅试卷');
+      if (!questions.length) throw Error('未读取到练习，请打开平台已开放的答题页并刷新');
+    } else {
+      const urls = [...new Set([paperUrl(p),p.taskUrl].filter(Boolean))];
+      for (const url of urls) {
+        let doc;
+        try { doc = await getDoc(url); }
+        catch (err) { if (url===urls.at(-1)) throw err; continue; }
+        const text = domToText(doc.body || doc.documentElement);
+        if (/\[3004\]|没有此页面访问权限|无权访问|尚未开放/.test(text) || doc.querySelector('#loginForm')) {
+          throw Error('请检查登录状态与题目开放时间');
+        }
+        questions = parseWorkQuestions(doc);
+        if (questions.length) break;
+      }
+      if (!questions.length) throw Error('未读取到题目，请在学习通打开答题页并刷新');
     }
 
     if (!questions.length) throw Error('未识别到可导出的题目');
@@ -2972,7 +3035,8 @@
     ]) {
       if (!fields[field]) continue;
       coverage += ' · '+label+' '+questions.filter(q=>q[field]).length+'/'+questions.length;
-      questions = questions.map(q=>q[field] ? q : {...q,[field]:hint});
+      const missing = field==='mine' && p.live && p.status==='未作答' ? '未作答' : hint;
+      questions = questions.map(q=>q[field] ? q : {...q,[field]:missing});
     }
     return { questions, coverage };
   }
@@ -4220,7 +4284,7 @@
     fallback: {
       version: VERSION,
       title: '课程资源助手 · ' + VERSION,
-      items: ['在「题目」中配置 AI，按需生成答题建议。', '改进课件下载和新旧课程的作答、标答导出。']
+      items: ['已开放的题目无需先作答即可导出或使用 AI。', '选择「仅未作答」，按原题号生成剩余题目的建议。']
     }
   };
 
@@ -4887,6 +4951,9 @@
         if (docs.size + videos.size + papers.size !== before || items.some(x=>x.kind==='paper')) render();
       }, SCAN_DEBOUNCE);
     };
+    const answerChange = e=>{ if (e.target.closest?.(QUESTION_ROWS)) schedule(); };
+    document.addEventListener('change',answerChange,true);
+    document.addEventListener('input',answerChange,true);
     try { new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* 忽略 */ }
 
     // 进入课程即自动扫描：有缓存先秒开，缓存过期或首次访问再后台拉全量

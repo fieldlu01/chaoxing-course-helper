@@ -1,16 +1,15 @@
 {
-  "title": "课程资源助手 · 1.1.0.2",
+  "title": "课程资源助手 · 1.1.0.3",
   "items": [
-    "在「题目」中配置 AI，按需生成答题建议。",
-    "改进课件下载和新旧课程的作答、标答导出。",
+    "已开放的题目无需先作答即可导出或使用 AI。",
+    "选择「仅未作答」，按原题号生成剩余题目的建议。",
     "脚本猫页面：https://scriptcat.org/scripts/code/9152/超星学习通课程资源助手.user.js"
   ],
-  "version": "1.1.0.2",
+  "version": "1.1.0.3",
   "notes": [
-    "新增自定义 AI 接口、连接测试、单题与整卷建议，支持独立导出。",
-    "改进新旧章节测验命名、个人作答、标准答案和解析识别。",
-    "修复并发下载文件错配，校验媒体分段并优化资料区下载。",
-    "优化窄屏布局、长标题、下载进度和 AI 配置窗口。"
+    "保留待完成作业的答题链接，支持已开放的章节测验、作业和随堂练习。",
+    "新增「仅未作答」，默认定位第一道未识别到个人作答的题目。",
+    "补充新版选择题和编辑页的识别，当前答题页的内容仅在本页使用。"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://gitee.com/fieldlu/chaoxing-course-helper"
