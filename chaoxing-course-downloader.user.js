@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.1.0.3
+// @version      1.1.0.4
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word 或 Markdown、支持未作答题目与自定义 AI 答题与纯文本回填
 // @license      AGPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -41,7 +41,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.1.0.3';
+  const VERSION = '1.1.0.4';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -408,9 +408,9 @@
       const kid = readCtx(doc.URL).chapterid || pageChapterId();
       if (qs.length && (wid || quiz || work || editable || /work|quiz|question/i.test(url.pathname))) {
         const kind = quiz ? '随堂练习' : work ? '作业' : wid ? '章节测验' : '当前页题目';
-        const answered = qs.filter(q=>q.mine).length;
+        const answered = qs.filter(q=>q.mine && !q.partial).length;
         const marked = qs.some(q=>q.correct || q.analysis) || doc.querySelector('.Py_answer,.mark_answer,.newAnswerBx');
-        const status = answered === qs.length ? '已作答' : answered ? '部分作答' : marked ? '已批阅' : '未作答';
+        const status = answered === qs.length ? '已作答' : answered || qs.some(q=>q.partial) ? '部分作答' : marked ? '已批阅' : '未作答';
         const pageKey = [url.pathname,kid,head,qs[0].stem.slice(0,80)].join('|');
         const key = quiz ? 'quiz:'+active : wid ? 'work:'+wid : 'page:'+Array.from(pageKey).reduce((n,ch)=>(Math.imul(n,31)+ch.codePointAt(0))>>>0,0);
         pushItem(list, {
@@ -558,7 +558,39 @@
     const optionRows = Array.from(node.querySelectorAll('.Zy_ulTop > li, .answerList > li, .optionList > li, .option-list > li, ul.mark_letter > li, .answerBg'))
       .filter(li => !li.parentElement.closest('.answerBg, .Zy_ulTop > li,.answerList > li,.optionList > li,.option-list > li,ul.mark_letter > li'));
     if (!optionRows.length) optionRows.push(...Array.from(node.querySelectorAll(EDIT_OPTIONS)).filter(li=>!li.parentElement.closest(EDIT_OPTIONS)));
-    return optionRows;
+    if (!optionRows.length) {
+      const controls=node.querySelectorAll('input[type=radio],input[type=checkbox],[role=radio],[role=checkbox],.num_option,.num_option_dx,.num_option_z');
+      for(const el of controls) {
+        const row=el.closest('li,.answerBg,label,[onclick],[role=radio],[role=checkbox]') || el;
+        if(node.contains(row) && row!==node && !optionRows.includes(row)) optionRows.push(row);
+      }
+    }
+    return optionRows.filter(el=>!el.closest('.analysis,.mark_answer,.Py_answer,.answerAnalysis,[hidden]'));
+  }
+
+  const pickControl='input[type=radio],input[type=checkbox]';
+  const pickMark='[class*="num_option"],.option-index,span[data],em[id-param]';
+  function isPicked(row) {
+    if(row.matches('.question-item .option-list > li') &&
+       [row,row.querySelector('.option-letter')].some(el=>el && [...el.classList].some(c=>/^(?:active|on|cur|current|chosen|choose|selected|checked|select|is-active|is-selected|option-active|option-checked|option-selected)$/i.test(c))))return true;
+    const state='input:checked,[aria-checked=true],.checked,.selected,.is-checked,.check_answer,.check_answer_dx,.check_answer_z,[class*="num_option"].check';
+    return row.matches(state)||!!row.querySelector(state)||
+      [row,...row.querySelectorAll(pickMark)].some(el=>Array.from(el.classList).some(c=>/^check_(answer|select|dx|z|pd)(_|$)/.test(c)));
+  }
+  function choiceClick(row) {
+    const find=s=>row.matches(s)?row:row.querySelector(s);
+    if(find('[aria-disabled=true],input:disabled,button:disabled'))return null;
+    if(row.matches('.question-item .option-list > li') && row.querySelector('.option-result'))return row;
+    return find('.answerBg[onclick],li[onclick]') || find('[onclick]') || find(pickControl) || find('label,[role=radio],[role=checkbox],button') ||
+      find(pickMark) || find('.answerBg,.option,.answer-option,[role=option],.Zy_ulTop > li,.qtDetail li,.topic-option-list li');
+  }
+  function judgment(value) {
+    const s=String(value??'').normalize('NFKC').trim().replace(/[。.!！]+$/,'');
+    return /^(正确|对|是|√|✓|✔|true|T)$/i.test(s)?'正确':/^(错误|错|否|×|✗|✘|false|F)$/i.test(s)?'错误':'';
+  }
+  function choiceValue(row,marker) {
+    const input=row.matches(pickControl)?row:row.querySelector(pickControl);
+    return [marker?.textContent, marker?.getAttribute('data'),marker?.getAttribute('data-value'),input?.value,row.getAttribute('aria-label')].map(judgment).find(Boolean)||'';
   }
 
   // 选项按实际页面文字匹配，避免题目或选项乱序时写错。
@@ -581,21 +613,30 @@
   }
 
   function answerParts(raw) {
-    const cleaned=String(raw).trim().replace(/^```(?:json)?\s*|\s*```$/gi,'');
+    const cleaned=String(raw).replace(/<think>[\s\S]*?<\/think>/gi,'').trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,'');
     let item;
-    try { item=JSON.parse(cleaned); } catch {}
-    if (item && typeof item==='object' && !Array.isArray(item)) {
-      const vals=[].concat(item.answer ?? []).map(v=>typeof v==='object'?'':answerText(v).split(/\n(?:解析|解释|理由|答案解析)\s*[：:]/)[0].trim());
-      return {vals,why:answerText(item.explanation)};
+    const json=cleaned.match(/\{[\s\S]*\}/)?.[0];
+    for(const candidate of [cleaned,json]) {
+      if(!candidate)continue;
+      try {item=JSON.parse(candidate);break;} catch {}
+      try {item=JSON.parse(candidate.replace(/“([^”]*)”/g,'"$1"').replace(/"\s*：/g,'":').replace(/,\s*([}\]])/g,'$1'));break;}catch{}
     }
-    if (/^\s*[\[{]/.test(cleaned) && /"answer"\s*:/.test(cleaned))return {vals:[],why:'返回格式异常，请重试'};
+    if(Array.isArray(item)&&item.length===1&&item[0]?.answer!=null)item=item[0];
+    if(typeof item==='string' && /^[\[{]/.test(item))try{item=JSON.parse(item)}catch{}
+    if(item!=null){
+      const obj=typeof item==='object'&&!Array.isArray(item);
+      const data=obj?(item.answer??item.answers??item['答案']):item;
+      const vals=[].concat(data??[]).map(v=>typeof v==='object'?'':answerText(v).split(/\n(?:解析|解释|理由|答案解析)\s*[：:]/)[0].trim());
+      return {vals,why:answerText(item.explanation??item['解析']) || (data==null?'未找到答案字段':'')};
+    }
+    if(/^[\[{]|<think>|"answers?"\s*[:：]/i.test(cleaned))return {vals:[],why:'返回内容不完整，请重试'};
     const [body,why]=answerText(cleaned).split(/(?:^|\n|[ \t]+)(?:解析|解释|理由|解题思路|答案解析)\s*[：:]\s*/);
     const letter=body.match(/^([A-Z])[.、．]\s*[^\n]+/);
     return {vals:[body.trim()],why:why||'',letter:letter?.[1]};
   }
 
   function textControls(node) {
-    const inputs=Array.from(node.querySelectorAll('textarea,input[type=text],input.blankInput,input.inp,input[name^="answer"]:not([type]),[contenteditable=true],iframe.edui-body-frame,iframe[id^="ueditor_"]'))
+    const inputs=Array.from(node.querySelectorAll('textarea,input.ofl-ipt,input[type=text],input.blankInput,input.inp,input[name^="answer"]:not([type]),[contenteditable=true],iframe.edui-body-frame,iframe[id^="ueditor_"]'))
       .filter(el=>!el.disabled && !el.readOnly && !el.closest('[hidden],.analysis,.mark_answer,.Py_answer') && el.getClientRects().length);
     return inputs.map(el=>{
       if (el.tagName!=='IFRAME') return el;
@@ -622,44 +663,54 @@
     for(const type of ['input','change']) el.dispatchEvent(new w.Event(type,{bubbles:true}));
   }
 
-  function fillQuestion(doc,q,vals,replace) {
+  async function fillQuestion(doc,q,vals,replace) {
     const norm=s=>String(s||'').normalize('NFKC').replace(/\s+/g,'');
     const rows=Array.from(doc.querySelectorAll(QUESTION_ROWS)).filter(n=>!n.querySelector(QUESTION_ROWS) && n.getClientRects().length);
-    const matches=rows.filter(n=>{
-      const title=n.querySelector('.mark_name .qtContent,.Zy_TItle,.TiMu_title,.question-title,.seeTitle,.Py-m1-title,.mark_name,.titleBox,.topic-title,.topic-title-con,.topic-txt,.question-name')||n;
-      return norm(title.textContent).includes(norm(q.stem));
-    }).map(n=>({n,live:readWorkQuestion(n,0)})).filter(x=>norm(x.live.stem)===norm(q.stem));
+    const matches=rows.map(n=>({n,live:readWorkQuestion(n,0)})).filter(x=>norm(x.live.stem)===norm(q.stem));
     if (matches.length!==1 || !norm(q.stem)) return '题干不匹配或重复';
     const {n,live}=matches[0];
-    if (live.mine && !replace) return '保留已有作答';
+    if (live.mine && !live.partial && !replace) return '保留已有作答';
     if (!vals.length || vals.some(v=>!v || /\*\*|```|^#{1,6}\s|无法确定|材料不足/.test(v))) return '需人工核对';
     if (vals.some(v=>/\\(?:begin|end|frac|sqrt|left|right|text|sum|int)\b|^\s*\|.*\|\s*$|<\/?[a-z]+[^>]*>/im.test(v))) return '复杂格式请人工核对';
     const opts=optionElements(n);
     if(opts.length) {
-      const letters=vals.join('').toUpperCase().replace(/[，,、;；\s]/g,'');
-      let selected=[];
-      if (/^[A-Z]+$/.test(letters) && q.options?.length) {
-        selected=[...letters].map(k=>q.options.find(o=>o.name.toUpperCase()===k)?.text);
-      } else selected=vals;
-      const truth=s=>/^(正确|对|是|√|true)$/i.test(s)?'对':/^(错误|错|否|×|false)$/i.test(s)?'错':s;
+      const judge=/判断/.test(live.type+q.type) || (live.options.length===2 && live.options.every(o=>judgment(o.text)));
+      const canonical=s=>judge && judgment(s) || norm(s);
+      const source=(q.options?.length?q.options:live.options).map((o,i)=>/^\d+$/.test(o.name)?{...o,name:String.fromCharCode(65+i)}:o);
+      const selected=[];
+      for(const raw of vals) {
+        const v=norm(raw).replace(/^(?:答案|选项|选择)[:是]?/,'').replace(/[。.]$/,'');
+        const letters=v.toUpperCase().replace(/[,、;]/g,'');
+        if(/^[1-9]$/.test(v) && n.querySelector('.option-letter') && opts[+v-1]?.querySelector('.option-letter')?.textContent.trim()===v) selected.push(live.options[+v-1].text);
+        else if(judge && judgment(v)) selected.push(judgment(v));
+        else if(/^[A-Z]+$/.test(letters) && [...letters].every(k=>source.some(o=>o.name.toUpperCase()===k))) {
+          for(const k of letters) selected.push(source.find(o=>o.name.toUpperCase()===k).text);
+        } else {
+          const m=v.match(/^([A-Za-z])[.、:](.+)$/);
+          const item=m && source.find(o=>o.name.toUpperCase()===m[1].toUpperCase());
+          selected.push(item && canonical(item.text)===canonical(m[2])?item.text:v);
+        }
+      }
       const targets=selected.map(t=>{
-        const ids=live.options.map((o,i)=>truth(norm(o.text))===truth(norm(t))?i:-1).filter(i=>i>=0);
+        const ids=live.options.map((o,i)=>canonical(o.text)===canonical(t)?i:-1).filter(i=>i>=0);
         return ids.length===1?ids[0]:-1;
       });
-      if (targets.includes(-1)||live.options.length!==opts.length) return '选项不匹配';
-      const multi=/多选/.test(live.type+q.type)||n.querySelector('[type=checkbox],[role=checkbox]');
+      if (targets.includes(-1)||!targets.length||live.options.length!==opts.length) return '选项不匹配';
+      const multi=!judge && (/多选|多项选择|不定项/.test(live.type+q.type)||n.querySelector('[type=checkbox],[role=checkbox]'));
       if (!multi && targets.length!==1) return '请核对单选答案';
-      const checked=li=>li.matches('[aria-checked=true],.is-checked,.checked,.selected') ||
-        !!li.querySelector('input:checked,[aria-checked=true],.num_option.check,.num_option_dx.check,[class*="num_option"][class*=" check"]');
+      const checked=isPicked;
+      if (live.mine==='已作答（答题卡）' && multi)return '请核对已有多选';
       if (!replace && opts.some(checked)) return '保留已有作答';
-      const toggle=opts.filter((li,i)=>targets.includes(i)!==checked(li)&&(multi||targets.includes(i)));
-      if(toggle.some(li=>li.matches('[aria-disabled=true]')||li.querySelector('input:disabled')||
-        !(li.matches('[onclick],.answerBg,[role=radio],[role=checkbox],.option')||li.querySelector('input[type=radio],input[type=checkbox],label,[onclick]'))))return '选项不可编辑';
-      for(const li of toggle) {
-        const input=li.querySelector('input[type=radio],input[type=checkbox]');
-        (input||li).click();
+      const toggle=opts.filter((li,i)=>targets.includes(i)!==checked(li)&&(multi||targets.includes(i))).map(choiceClick);
+      if(toggle.some(el=>!el))return '选项不可编辑';
+      for(const el of toggle) el.click();
+      for(let attempt=0; ; attempt++) {
+        const current=optionElements(n);
+        if(current.length===opts.length && current.every((li,i)=>checked(li)===targets.includes(i))) break;
+        if(!multi && !live.mine && !current.some(checked) && readWorkQuestion(n,0).mine==='已作答（答题卡）')return '已作答，请核对选项';
+        if(attempt>=8) return '请核对选中状态';
+        await sleep(40);
       }
-      if (!opts.every((li,i)=>checked(li)===targets.includes(i))) return '请核对选中状态';
     } else {
       const controls=textControls(n);
       const fields=Array.from(n.querySelectorAll('textarea[id^="answer"],textarea[name^="answer"]'))
@@ -672,9 +723,10 @@
       if(/填空/.test(q.type) && vals.length!==controls.length)return '答题框数量不匹配';
       const values=controls.length===1?[vals.join('\n')]:vals;
       if(!controls.length || controls.length!==values.length)return '答题框数量不匹配';
-      if (!replace && controls.some(el=>String(el.value??el.textContent).trim()))return '保留已有作答';
+      if (!replace && !live.partial && controls.some(el=>String(el.value??el.textContent).trim()))return '保留已有作答';
       if (controls.some((el,i)=>el.maxLength>=0 && values[i].length>el.maxLength))return '答案超出字数限制';
       for(const [i,el] of controls.entries()) {
+        if(!replace && live.partial && el.value.trim())continue;
         const value=el.tagName==='INPUT'?values[i].replace(/\n+/g,' '):values[i];
         const failed='编辑器未同步，请人工核对';
         try {
@@ -703,12 +755,12 @@
   }
 
   // 只接受当前课程顶层窗口或直接打开此页的学习通窗口。消息不包含密钥。
-  window.addEventListener('message',ev=>{
+  window.addEventListener('message',async ev=>{
     if (!ev.data?.[MSG] || ev.data.type!=='WRITE_ANSWER' || !ev.ports[0] ||
         !isChaoxingOrigin(ev.origin) || !ev.origin.startsWith('https://') || !ev.source ||
         ev.source!==(IS_TOP?window.opener:window.top)) return;
     const {q,vals,replace}=ev.data;
-    try { ev.ports[0].postMessage(fillQuestion(document,q,vals,replace)); }
+    try { ev.ports[0].postMessage(await fillQuestion(document,q,vals,replace)); }
     catch { ev.ports[0].postMessage('页面不支持填写'); }
   });
 
@@ -744,7 +796,7 @@
         try {if(f.contentDocument && !docs.includes(f.contentDocument)) docs.push(f.contentDocument);} catch {}
       }
       for(const d of docs) {
-        const result=fillQuestion(d,q,vals,replace);
+        const result=await fillQuestion(d,q,vals,replace);
         if(result!=='题干不匹配或重复')return result;
       }
       const frame=owners.get(target.key);
@@ -757,7 +809,7 @@
       const ch=new MessageChannel();
       const response=new Promise(resolve=>{ch.port1.onmessage=e=>resolve(e.data);});
       target.win.postMessage({[MSG]:1,type:'WRITE_ANSWER',q:JSON.parse(aiQuestion(q)),vals,replace},target.origin,[ch.port2]);
-      const result=await Promise.race([response,sleep(400).then(()=>null)]);
+      const result=await Promise.race([response,sleep(1500).then(()=>null)]);
       ch.port1.close();
       if(result && result!=='题干不匹配或重复')return result;
       if(result)await sleep(300);
@@ -1175,11 +1227,12 @@
   }
 
   function readWorkQuestion(node, i) {
-    const titleEl = node.querySelector('.mark_name .qtContent') || node.querySelector('.Zy_TItle, .TiMu_title, .question-title, .seeTitle, .Py-m1-title, .mark_name, .titleBox, .topic-title, .topic-title-con, .topic-txt, .question-name') || node;
+    const quizTitle=node.querySelector('.question-name .html-content-box');
+    const titleEl = quizTitle || node.querySelector('.mark_name .qtContent') || node.querySelector('.Zy_TItle, .TiMu_title, .question-title, .seeTitle, .Py-m1-title, .mark_name, .titleBox, .topic-title, .topic-title-con, .topic-txt, .question-name') || node;
     const titleText = (titleEl.textContent || '').replace(/\s+/g, ' ').trim();
-    let typeName = node.getAttribute('typename') || '';
+    let typeName = node.querySelector('.question-name .grey-text')?.textContent.replace(/[\[\]【】\s]/g,'') || node.getAttribute('typename') || '';
     const tm = titleText.match(/【\s*([^】]{1,12})\s*】/);
-    if (tm) typeName = tm[1].trim();
+    if (tm && !quizTitle) typeName = tm[1].trim();
     if (!typeName) {
       let prev = node.previousElementSibling;
       for (let k = 0; prev && k < 4; k++, prev = prev.previousElementSibling) {
@@ -1198,9 +1251,9 @@
 
     const optionRows=optionElements(node);
     const optionData = optionRows.map((li,index) => {
-      const marker = li.querySelector('span[data],.option-index,.option-label,.option-name,.num_option,.num_option_dx,.option-letter,.optionLetter,.letter,em[id-param],em[data-value],i');
+      const marker = li.matches(pickMark)?li:li.querySelector('[class*="num_option"],span[data],.option-index,.option-label,.option-name,.num_option,.num_option_dx,.option-letter,.optionLetter,.letter,em[id-param],em[data-value],i');
       let name = (marker?.getAttribute('data') || marker?.getAttribute('data-option') || marker?.textContent?.trim() || marker?.getAttribute('data-value') || marker?.getAttribute('id-param') || '').replace(/[、.．：:\s]/g, '');
-      const body = li.querySelector('.answer_p,.option-content,.option-text,a.after,a') || li;
+      const body = li.querySelector('.option-result,.answer_p,.option-content,.option-text,a.after,a') || li;
       const copy = body.cloneNode(true);
       if (marker && marker !== body && body.contains(marker)) {
         const idx = Array.from(body.querySelectorAll('*')).indexOf(marker);
@@ -1209,10 +1262,14 @@
       let text = domToText(copy).replace(/\s+/g, ' ').trim();
       const prefix = text.match(/^([A-Z])[.、．]\s*/);
       if (prefix && !name) { name = prefix[1]; text = text.slice(prefix[0].length); }
+      if (typeof quizTitle!=="undefined" && quizTitle && /^\d+$/.test(name)) name=String.fromCharCode(65+index);
       if (!name) {
         const value = li.querySelector('input[type=radio],input[type=checkbox]')?.value || '';
         name = /^[A-Z]$/.test(value) ? value : String.fromCharCode(65+index);
       }
+      if (!text && li.matches(pickControl)) text=li.labels?.[0]?.textContent?.trim()||'';
+      if (!text || (/判断/.test(typeName) && /^[AB]$/.test(text))) text=choiceValue(li,marker)||text;
+      if (judgment(text) && (/判断/.test(typeName) || /^(?:true|false|正确|错误|对|错|√|×)$/i.test(name)) && !/^[AB]$/i.test(name)) name=String.fromCharCode(65+index);
       return {name, text};
     });
     const options = optionData.filter(o=>o.text);
@@ -1285,9 +1342,7 @@
     });
     if (unanswered) mine = '';
     if (!unanswered && !mine && options.length) {
-      const selected = optionRows.filter(li => li.matches('.is-checked,.checked,.selected,[aria-checked=true]') ||
-        li.querySelector('.num_option.check,.num_option_dx.check,[class*="num_option"][class*=" check"]') ||
-        li.querySelector('input[type=radio]:checked, input[type=checkbox]:checked, [aria-checked=true]'));
+      const selected = optionRows.filter(isPicked);
       const marks = selected.map(li => optionData[optionRows.indexOf(li)].name);
       if (marks.length && marks.every(m => options.some(o => o.name && o.name === m))) mine = answerValue(marks.join(''));
       const id = node.getAttribute('data');
@@ -1303,12 +1358,26 @@
     const an = node.querySelector('.qtAnalysis,.mark_analysis,.analysisBx .answerCon,.answerKeyBx .answerCon,.analysisContent,.answer-analysis,[data-role="analysis"],.analysis, .Py_analysis, .answerAnalysis, .Py_answer2');
     if (an) analysis = domToText(an).replace(/^【?\s*(?:答案解析|解析)\s*】?\s*[：:]?/, '').replace(/\s+/g, ' ').trim();
 
+    let partial=false,filled=0,total=0;
+    const inputs=[...node.querySelectorAll('input.blankInput,textarea[name^=answer]:not([hidden]),input.ofl-ipt,textarea.ofl-ipt,.short-answer-textarea textarea,textarea.short-answer-textarea')];
+    if(inputs.length && !options.length && !node.querySelector('iframe.edui-body-frame,[contenteditable=true]')){
+      const entries=inputs.map(el=>el.value.trim());
+      total=entries.length;
+      filled=entries.filter(Boolean).length;
+      partial=filled>0 && filled<total;
+      mine=filled?entries.map((v,j)=>total>1?(j+1)+') '+(v||'—'):v).join('；'):'';
+    }
+    if(quizTitle && options.length && !mine){
+      const seq=Number(node.querySelector('.question-name')?.textContent.match(/^\s*(\d+)/)?.[1]);
+      const done=[...node.ownerDocument.querySelectorAll('.right-question-sort .sort-list > li.done')].some(el=>Number(el.textContent.trim())===seq);
+      if(done)mine='已作答（答题卡）';
+    }
     const numEl = titleEl.querySelector('i');
     const no = Number(node.getAttribute('data-sequence')) || Number((numEl?.textContent || '').trim().replace(/[.、．]$/,'')) || (i + 1);
     return {
       no,
       type: typeName + (score ? '（' + score + ' 分）' : ''),
-      stem, options, correct, mine, analysis
+      stem, options, correct, mine, analysis,partial,filled,total
     };
   }
 
@@ -3025,7 +3094,8 @@
           onload:r=>{
             if (r.status < 200 || r.status >= 300) return fail('接口返回 HTTP '+r.status+'，请检查配置、权限和额度');
             try {
-              const result = JSON.parse(r.responseText).choices[0].message.content.trim();
+              const content=JSON.parse(r.responseText).choices[0].message.content;
+              const result=(Array.isArray(content)?content.map(part=>part?.text||'').join(''):typeof content==='object' && content?JSON.stringify(content):String(content??'')).trim();
               if (!result) throw Error();
               resolve(config.key ? result.split(config.key).join('[已隐藏]') : result);
             } catch { fail('未收到有效的 Chat Completions 文本'); }
@@ -3095,10 +3165,11 @@
     el('#actions').style.display=el('footer').style.display=p?'flex':'none';
     const select=el('select');
     select.add(new Option('整卷','all'));
+    select.addEventListener('change',()=>{if(select.value==='pending')el('#replace').checked=false;el('#replace').disabled=select.value==='pending'||!el('#fill').checked;});
     const allowFill=!!p && (p.live || p.taskUrl || p.source==='quiz' || p.workid) && p.source!=='exam' && !/已批阅|已结束|已提交/.test(p.status||'');
     el('#fillOptions').style.display=allowFill?'flex':'none';
     el('#fill').checked=!!allowFill;
-    el('#fill').onchange=()=>{el('#replace').disabled=!el('#fill').checked;};
+    el('#fill').onchange=()=>{el('#replace').disabled=select.value==='pending'||!el('#fill').checked;};
     const outcomes=new Map();
     let target;
     function save() {
@@ -3123,6 +3194,20 @@
     dialog.onclose=()=>{controller?.abort();host.remove();};
     el('#stop').onclick=()=>controller?.abort();
     const numberOf = i=>questions[i]?.no || i+1;
+    const missingAnswer=q=>!q.mine||q.partial;
+    const label=(q,i)=>'第 '+numberOf(i)+' 题 · '+(q.partial?'已填 '+q.filled+'/'+q.total+' 空':q.mine?'已作答':'未作答');
+    function syncProgress(){
+      if(!questions)return;
+      const rows=p.live?[...document.querySelectorAll('.question-item:has(.question-name .html-content-box)')].map(readWorkQuestion):[];
+      questions.forEach((q,i)=>{
+        const matches=rows.filter(r=>r.stem===q.stem);
+        if(matches.length===1)Object.assign(q,matches[0]);
+        const opt=select.querySelector('option[value="'+i+'"]');
+        if(opt)opt.textContent=label(q,i);
+      });
+      const pending=select.querySelector('option[value="pending"]');
+      if(pending)pending.textContent='仅未填写（'+questions.filter(missingAnswer).length+'）';
+    }
     const draw=()=>{
       el('pre').textContent=Array.from(answers,([i,a])=>numberOf(i)+'. '+questions[i].stem+(outcomes.has(i)?' · '+outcomes.get(i):'')+'\nAI 建议：'+a).join('\n\n');
       el('pre').scrollTop=el('pre').scrollHeight;
@@ -3140,10 +3225,11 @@
           report('测试连接中…'); await askAI(c,null,signal); report('连接成功，模型已返回文本'); return;
         }
         if (!questions?.length) throw Error('没有可读取的题目');
+        syncProgress();
         const ids = ['all','pending'].includes(select.value)
-          ? questions.map((_,i)=>i).filter(i=>!answers.has(i) && (select.value==='all' || !questions[i].mine))
+          ? questions.map((_,i)=>i).filter(i=>(!answers.has(i) || (allowFill && el('#fill').checked && (outcomes.get(i)!=='已填写'||missingAnswer(questions[i])))) && (select.value==='all' || missingAnswer(questions[i])))
           : [Number(select.value)];
-        if (!ids.length) {report('所选范围已完成，可选择单题重新生成');return;}
+        if (!ids.length) {report(select.value==='pending' && !questions.some(missingAnswer)?'没有未填写的题目':'所选范围已完成，可选择单题重新生成');return;}
         const fill=allowFill && el('#fill').checked;
         const overwrite=fill && el('#replace').checked && select.value!=='pending';
         const message='将向 '+c.url+' 发送 '+ids.length+' 道题的文字和选项，每题请求一次，可能计费。'+
@@ -3180,11 +3266,25 @@
           const result=await askAI(c,questions[i],signal);
           if(signal.aborted) throw Error('已停止');
           const {vals,why,letter}=answerParts(result);
+          const count=questions[i].total;
+          if(count>1 && vals.length===1){
+            const parts=vals[0].split(/[；;\n、，,]/).map(x=>x.trim());
+            if(parts.length===count && parts.every(Boolean))vals.splice(0,1,...parts);
+          }
+          outcomes.delete(i);
+          if(!vals.length || vals.some(v=>!v)){
+            answers.delete(i);
+            const reason=why||'未返回完整答案';
+            errors.add('第 '+numberOf(i)+' 题 '+reason.slice(0,60));
+            draw();continue;
+          }
 
           answers.set(i,(vals.join('；')||'请人工核对')+(why?'\n解析：'+why:''));
           if(fill) {
             const status=await applyAnswer(target,questions[i],letter && questions[i].options?.some(o=>o.name===letter)?[letter]:vals,overwrite,signal);
             outcomes.set(i,status);
+            if(status==='已填写')Object.assign(questions[i],{mine:vals.join('；'),partial:false});
+            syncProgress();
             if(status!=='已填写') errors.add(status);
           }
           draw();
@@ -3192,7 +3292,7 @@
         report('已生成 '+answers.size+'/'+questions.length+' 题'+(fill?' · 已填写 '+[...outcomes.values()].filter(x=>x==='已填写').length+' 题':'')+
           (errors.size?' · '+[...errors].join('、'):'')+'，请核对后自行提交');
       } catch(e) { report(e.message); }
-      finally { controller=null;controls.forEach(x=>x.disabled=false);el('#stop').disabled=true; }
+      finally { controller=null;controls.forEach(x=>x.disabled=false);el('#replace').disabled=select.value==='pending'||!el('#fill').checked;el('#stop').disabled=true; }
     }
     el('#test').onclick=()=>run(true);
     el('#start').onclick=()=>run(false);
@@ -3212,15 +3312,16 @@
       report('正在读取题目…');el('#start').disabled=true;
       loadPaperQuestions(p,{}).then(({questions:qs})=>{
         questions=qs;
-        const missing = qs.filter(q=>!q.mine).length;
-        if (missing) select.add(new Option('仅未作答（'+missing+'）','pending'));
-        qs.forEach((q,i)=>select.add(new Option('第 '+numberOf(i)+' 题'+(!q.mine?' · 未作答':''),String(i))));
-        select.value=String(Math.max(0,qs.findIndex(q=>!q.mine)));
+        syncProgress();
+        const missing = qs.filter(missingAnswer).length;
+        select.add(new Option('仅未填写（'+missing+'）','pending'));
+        qs.forEach((q,i)=>select.add(new Option(label(q,i),String(i))));
+        select.value='pending';el('#replace').disabled=true;
         el('#start').disabled=false;
         select.onchange=()=>{
           const q=qs[Number(select.value)];
           report(q ? '第 '+numberOf(Number(select.value))+' 题 / 共 '+qs.length+' 题 · '+q.stem.slice(0,120) :
-            (select.value==='pending'?'仅处理未识别到个人作答的 '+missing+' 题':'共 '+qs.length+' 题')+'，自动跳过已生成的建议');
+            (select.value==='pending'?'仅处理未作答或未填完的 '+qs.filter(missingAnswer).length+' 题':'共 '+qs.length+' 题')+'，自动跳过已生成的建议');
         };
         select.onchange();
       }).catch(e=>report(cleanErr(e)));
@@ -4544,7 +4645,7 @@
     fallback: {
       version: VERSION,
       title: '课程资源助手 · ' + VERSION,
-      items: ['AI 可打开答题页并填写纯文本答案，解析单独显示。', '默认保留已有作答，核对后请自行提交。']
+      items: ['AI 答题默认选择「仅未填写」。', '随堂练习按空补填，保留已有作答，不自动提交。']
     }
   };
 
