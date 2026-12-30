@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超星学习通课程资源助手
 // @namespace    https://gitee.com/fieldlu/chaoxing-course-helper
-// @version      1.1.0.4
+// @version      1.1.0.5
 // @description  自动发现超星学习通课程的 PPT/PDF/Word、教学视频与章节测验/作业/考试/随堂练习题目，按章节目录树分组，支持单个与批量下载、题目导出 Word 或 Markdown、支持未作答题目与自定义 AI 答题与纯文本回填
 // @license      AGPL-3.0
 // @icon         http://pan-yz.chaoxing.com/favicon.ico
@@ -41,7 +41,7 @@
    * 0. 环境
    * ============================================================ */
   const MSG = '__CXDL_V2__';
-  const VERSION = '1.1.0.4';
+  const VERSION = '1.1.0.5';
   const HOST = location.hostname;
   const IS_TOP = (() => { try { return window.top === window; } catch (e) { return false; } })();
   const IS_PAN = /^pan-yz\.chaoxing\.com$/i.test(HOST);
@@ -4101,7 +4101,7 @@
       <button class="icon" id="updateBtn" title="检查更新">更新</button>
       <button class="icon" id="scan" title="扫描整门课程">扫描</button>
       <button class="icon" id="refresh" title="重新读取当前页面上已加载的资源">刷新</button>
-      <a id="xy-support" class="xy-seg-item" href="https://ifdian.net/order/create?user_id=6b228f64179c11f197c25254001e7c00&amp;remark=&amp;affiliate_code=" target="_blank" rel="noopener noreferrer" title="在爱发电打赏作者（新窗口打开）">打赏作者</a>
+      <a id="xy-support" class="xy-seg-item" href="https://afdian.com/a/blankarios" target="_blank" rel="noopener noreferrer" title="在爱发电打赏作者（新窗口打开）">打赏作者</a>
       <button class="icon" id="collapse" title="收起">&#8211;</button>
     </div>
     <div class="tabs" id="tabs">
@@ -4645,7 +4645,7 @@
     fallback: {
       version: VERSION,
       title: '课程资源助手 · ' + VERSION,
-      items: ['AI 答题默认选择「仅未填写」。', '随堂练习按空补填，保留已有作答，不自动提交。']
+      items: ['「打赏作者」改为直接打开作者的爱发电主页。', '自愿打赏：https://afdian.com/a/blankarios']
     }
   };
 

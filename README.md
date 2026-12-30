@@ -1,16 +1,16 @@
 # 超星学习通课程资源助手
 
-[![版本](https://img.shields.io/badge/version-1.1.0.4-12544d.svg)](CHANGELOG.md)
+[![版本](https://img.shields.io/badge/version-1.1.0.5-12544d.svg)](CHANGELOG.md)
 [![许可](https://img.shields.io/badge/license-AGPL--3.0-765532.svg)](LICENSE)
 ![脚本管理器](https://img.shields.io/badge/Tampermonkey%20%7C%20ScriptCat-364d58.svg)
 
 在课程页按章节查找课件和音视频，导出题目、个人作答与平台答案。已开放的练习可以先看题、导出空白卷，也可以用自己的模型生成并填写答案。
 
-**[安装脚本](https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js)**　·　[更新日志](CHANGELOG.md)　·　[兼容与测试](docs/compatibility.md)　·　[反馈问题](https://gitee.com/fieldlu/chaoxing-course-helper/issues)
+**[安装脚本](https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js)**　·　[更新日志](CHANGELOG.md)　·　[兼容与测试](docs/compatibility.md)　·　[反馈问题](https://gitee.com/fieldlu/chaoxing-course-helper/issues)　·　[打赏作者](https://afdian.com/a/blankarios)
 
 ## 快速开始
 
-1. 在浏览器安装 Tampermonkey 或脚本猫，点击上方「安装脚本」并确认。已装早期 1.1.0.4 的用户请手动覆盖安装。升级后刷新学习通课程页，检查面板右下角显示的版本。
+1. 在浏览器安装 Tampermonkey 或脚本猫，点击上方「安装脚本」并确认。升级后刷新学习通课程页，检查面板右下角显示的版本。
 2. 打开已选课程，展开「课程资源」。脚本自动扫描课程。点击「扫描」重读整门课程，点击「刷新」补充当前页面已加载的内容。
 3. 切换到「文档」「视频」或「题目」，搜索资源名称、章节或题型。单项操作在每行右侧，批量操作仅处理筛选范围内的项目。
 

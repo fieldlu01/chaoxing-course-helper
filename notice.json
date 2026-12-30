@@ -1,16 +1,13 @@
 {
-  "title": "课程资源助手 · 1.1.0.4",
+  "title": "课程资源助手 · 1.1.0.5",
   "items": [
-    "AI 答题默认选择「仅未填写」。",
-    "随堂练习按空补填，保留已有作答，不自动提交。",
+    "「打赏作者」改为直接打开作者的爱发电主页。",
+    "自愿打赏：https://afdian.com/a/blankarios",
     "脚本猫页面：https://scriptcat.org/scripts/code/9152/超星学习通课程资源助手.user.js"
   ],
-  "version": "1.1.0.4",
+  "version": "1.1.0.5",
   "notes": [
-    "适配随堂练习的选择题和判断题，点击后检查选中状态。",
-    "识别答题卡、填空和简答内容，显示各题填写进度。",
-    "兼容更多 AI 返回格式，填写失败的题目可以重试。",
-    "已安装同版本旧稿的用户请手动覆盖安装并刷新页面。"
+    "「打赏作者」改为直接打开作者的爱发电主页。"
   ],
   "downloadURL": "https://gitee.com/fieldlu/chaoxing-course-helper/raw/master/chaoxing-course-downloader.user.js",
   "projectURL": "https://gitee.com/fieldlu/chaoxing-course-helper"

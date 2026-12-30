@@ -160,7 +160,7 @@ const assert = require('node:assert/strict');
           md='';
           ensureDocx=async()=>null;
           await runPaperTask(p.key);
-          return {hint,link:link.hostname,target:link.target,failed,answers:qs.map(q=>q.correct),
+          return {hint,link:link.href,target:link.target,failed,answers:qs.map(q=>q.correct),
             mine:qs[0].mine,md,status,size:blob?.size,overflow:panelEl.scrollWidth-panelEl.clientWidth};
         })();
       })();`);
@@ -168,7 +168,7 @@ const assert = require('node:assert/strict');
     console.log(result.status,result.hint,result.size);
     assert.deepEqual(result.answers,['A. 甲、C. 丙','A. 甲','false','0','甲、乙','','参考','简答']);
     assert.equal(result.mine,'B. 乙');
-    assert.equal(result.link,'ifdian.net');
+    assert.equal(result.link,'https://afdian.com/a/blankarios');
     assert.equal(result.target,'_blank');
     assert.equal(result.hint,'已选 1 项');
     assert.ok(result.failed && result.size>1000);
